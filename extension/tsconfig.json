@@ -1,0 +1,8 @@
+{
+  "extends": "./.wxt/tsconfig.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "types": ["chrome", "node", "vite/client"]
+  },
+  "include": ["core/**/*", "sources/**/*", "lib/**/*", "entrypoints/**/*", "wxt.config.ts", ".wxt/**/*"]
+}

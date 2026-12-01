@@ -1,0 +1,83 @@
+body {
+  margin: 0;
+}
+
+.popup {
+  width: 260px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 13px;
+  color-scheme: light dark;
+}
+
+.popup header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.popup dl {
+  margin: 0;
+  display: flex;
+  gap: 16px;
+}
+
+.popup dl div {
+  display: flex;
+  flex-direction: column;
+}
+
+.popup dt {
+  font-size: 11px;
+  opacity: 0.6;
+}
+
+.popup dd {
+  margin: 0;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.popup button {
+  font: inherit;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(128, 128, 128, 0.4);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.popup button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.popup button.on {
+  border-color: #1d9bf0;
+  color: #1d9bf0;
+}
+
+.popup .alert {
+  border: 1px solid #d93025;
+  border-radius: 6px;
+  padding: 8px;
+}
+
+.popup .alert p {
+  margin: 0 0 6px;
+}
+
+.popup .error {
+  margin: 0;
+  font-size: 11px;
+  opacity: 0.7;
+  word-break: break-word;
+}
+
+.popup footer button {
+  width: 100%;
+}

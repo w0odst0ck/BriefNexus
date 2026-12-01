@@ -1,0 +1,31 @@
+export interface MediaRef {
+  id: string;
+  rawUrl: string;
+}
+
+export interface Downloader {
+  name: string;
+  canHandle(url: string): boolean;
+  toFinalUrl(url: string): string | null;
+  filename(rawUrl: string): string | null;
+}
+
+export interface QueueItem {
+  id: string;
+  url: string;
+  filename: string;
+  source: string;
+  addedAt: number;
+}
+
+export interface QueueState {
+  items: QueueItem[];
+  seen: string[];
+  paused: boolean;
+  failureStreak: number;
+  lastError: string | null;
+}
+
+export function emptyState(): QueueState {
+  return { items: [], seen: [], paused: false, failureStreak: 0, lastError: null };
+}
