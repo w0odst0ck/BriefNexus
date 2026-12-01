@@ -16,16 +16,20 @@ export interface QueueItem {
   filename: string;
   source: string;
   addedAt: number;
+  attempts: number;
+  nextAttemptAt: number;
+  lastDownloadId: number | null;
 }
 
 export interface QueueState {
   items: QueueItem[];
   seen: string[];
+  failed: string[];
   paused: boolean;
   failureStreak: number;
   lastError: string | null;
 }
 
 export function emptyState(): QueueState {
-  return { items: [], seen: [], paused: false, failureStreak: 0, lastError: null };
+  return { items: [], seen: [], failed: [], paused: false, failureStreak: 0, lastError: null };
 }

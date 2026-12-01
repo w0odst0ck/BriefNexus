@@ -6,3 +6,11 @@ export function jitterDelay(minMs: number, maxMs: number, rand: () => number = M
   if (low === high) return low;
   return Math.floor(low + rand() * (high - low));
 }
+
+export const RETRY_DELAYS_MS = [30_000, 120_000, 600_000] as const;
+
+export function retryDelay(attempts: number): number {
+  if (!Number.isFinite(attempts) || attempts <= 0) return RETRY_DELAYS_MS[0];
+  const index = Math.max(0, Math.min(Math.floor(attempts) - 1, RETRY_DELAYS_MS.length - 1));
+  return RETRY_DELAYS_MS[index] ?? RETRY_DELAYS_MS[0];
+}

@@ -1,4 +1,7 @@
+import { retryDelay } from './backoff.ts';
 import type { Downloader, MediaRef, QueueItem, QueueState } from './types.ts';
+
+export const MAX_ATTEMPTS = 3;
 
 export function enqueue(
   state: QueueState,
@@ -21,7 +24,16 @@ export function enqueue(
     const filename = dl.filename(ref.rawUrl);
     if (!filename) continue;
 
-    items.push({ id: ref.id, url: finalUrl, filename, source, addedAt: now });
+    items.push({
+      id: ref.id,
+      url: finalUrl,
+      filename,
+      source,
+      addedAt: now,
+      attempts: 0,
+      nextAttemptAt: 0,
+      lastDownloadId: null,
+    });
     queued.add(ref.id);
   }
 
@@ -38,24 +50,68 @@ export function head(state: QueueState): QueueItem | null {
   return state.items[0] ?? null;
 }
 
-export function succeed(state: QueueState, id: string): QueueState {
-  if (!state.items.some((i) => i.id === id)) return state;
-  const items = state.items.filter((i) => i.id !== id);
-  return { ...state, items, seen: [...state.seen, id], failureStreak: 0, lastError: null };
+export function nextReady(state: QueueState, now: number = Date.now()): QueueItem | null {
+  for (const item of state.items) {
+    if (item.nextAttemptAt <= now) return item;
+  }
+  return null;
 }
 
-export function fail(state: QueueState, id: string, maxStreak: number): QueueState {
+export function succeed(state: QueueState, id: string): QueueState {
+  const present = state.items.some((i) => i.id === id);
+  const failed = state.failed.includes(id);
+  if (!present && !failed) return state;
+
+  return {
+    ...state,
+    items: state.items.filter((i) => i.id !== id),
+    failed: state.failed.filter((f) => f !== id),
+    seen: state.seen.includes(id) ? state.seen : [...state.seen, id],
+    failureStreak: 0,
+    lastError: null,
+  };
+}
+
+export function fail(
+  state: QueueState,
+  id: string,
+  maxStreak: number,
+  now: number = Date.now(),
+): QueueState {
+  const current = state.items.find((i) => i.id === id);
+  if (!current) return state;
+
+  const attempts = current.attempts + 1;
+  const failureStreak = state.failureStreak + 1;
+  const paused = failureStreak >= maxStreak ? true : state.paused;
+
+  if (attempts < MAX_ATTEMPTS) {
+    const items = state.items.map((item) =>
+      item.id === id
+        ? {
+            ...item,
+            attempts,
+            nextAttemptAt: now + retryDelay(attempts),
+            lastDownloadId: null,
+          }
+        : item,
+    );
+    return { ...state, items, failureStreak, paused };
+  }
+
+  const items = state.items.filter((i) => i.id !== id);
+  const failed = state.failed.includes(id) ? state.failed : [...state.failed, id];
+  return { ...state, items, failed, failureStreak, paused };
+}
+
+export function markAttempt(state: QueueState, id: string, downloadId: number): QueueState {
   const present = state.items.some((i) => i.id === id);
   if (!present) return state;
 
-  const items = state.items.filter((i) => i.id !== id);
-  const failureStreak = state.failureStreak + 1;
-  return {
-    ...state,
-    items,
-    failureStreak,
-    paused: failureStreak >= maxStreak ? true : state.paused,
-  };
+  const items = state.items.map((item) =>
+    item.id === id ? { ...item, lastDownloadId: downloadId, nextAttemptAt: 0 } : item,
+  );
+  return { ...state, items };
 }
 
 export function recover(state: QueueState, id: string, reason: string): QueueState {

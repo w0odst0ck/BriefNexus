@@ -2,10 +2,21 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 
 import { buildFilename, isAllowedUrl, isSafeId } from './guard.ts';
-import { dequeue, enqueue, fail, head, pause, recordError, recover, succeed } from './queue.ts';
+import {
+  dequeue,
+  enqueue,
+  fail,
+  head,
+  markAttempt,
+  nextReady,
+  pause,
+  recordError,
+  recover,
+  succeed,
+} from './queue.ts';
 import { emptyState } from './types.ts';
 import type { Downloader, MediaRef } from './types.ts';
-import { jitterDelay } from './backoff.ts';
+import { jitterDelay, retryDelay, RETRY_DELAYS_MS } from './backoff.ts';
 import { mediaIdFromUrl, toOrigUrl, xDownloader } from '../sources/x/index.ts';
 import { itemIdFromFilename } from './filename.ts';
 
@@ -81,7 +92,107 @@ test('fail pauses after maxStreak consecutive failures', () => {
   s = fail(s, 'C', 3);
   assert.equal(s.paused, true);
   assert.equal(s.failureStreak, 3);
+  assert.equal(s.items.length, 3);
+  assert.equal(s.failed.length, 0);
+});
+
+test('fail keeps the item queued and schedules a retry after the first failure', () => {
+  let s = emptyState();
+  s = enqueue(s, [ref('A')], 'x', dl, 1);
+
+  s = fail(s, 'A', 3, 50_000);
+  assert.equal(s.items.length, 1);
+  const item = s.items[0];
+  assert.ok(item);
+  assert.equal(item.attempts, 1);
+  assert.equal(item.nextAttemptAt, 80_000);
+  assert.ok(item.nextAttemptAt > 50_000);
+  assert.equal(item.lastDownloadId, null);
+  assert.equal(s.failureStreak, 1);
+  assert.equal(s.paused, false);
+  assert.deepEqual(s.failed, []);
+});
+
+test('fail moves the item to failed after the third failure', () => {
+  let s = emptyState();
+  s = enqueue(s, [ref('A')], 'x', dl, 1);
+
+  s = fail(s, 'A', 3, 1_000);
+  s = fail(s, 'A', 3, 2_000);
+  s = fail(s, 'A', 3, 3_000);
+
   assert.equal(s.items.length, 0);
+  assert.deepEqual(s.failed, ['A']);
+  assert.equal(s.failureStreak, 3);
+  assert.equal(s.paused, true);
+
+  const again = fail(s, 'A', 3, 4_000);
+  assert.equal(again, s);
+  assert.deepEqual(again.failed, ['A']);
+});
+
+test('nextReady skips items that are backing off and returns a later ready item', () => {
+  let s = emptyState();
+  s = enqueue(s, [ref('A'), ref('B')], 'x', dl, 1);
+  s = fail(s, 'A', 10, 1_000);
+
+  assert.equal(nextReady(s, 1_000)?.id, 'B');
+  assert.equal(nextReady(s, 31_000)?.id, 'A');
+});
+
+test('nextReady returns null while every item is backing off', () => {
+  let s = emptyState();
+  s = enqueue(s, [ref('A'), ref('B')], 'x', dl, 1);
+  s = fail(s, 'A', 10, 1_000);
+  s = fail(s, 'B', 10, 1_000);
+
+  assert.equal(nextReady(s, 1_000), null);
+  assert.equal(nextReady(s, 31_000)?.id, 'A');
+});
+
+test('markAttempt records the download id and clears the backoff window', () => {
+  let s = emptyState();
+  s = enqueue(s, [ref('A'), ref('B')], 'x', dl, 1);
+  s = fail(s, 'A', 10, 1_000);
+  s = markAttempt(s, 'A', 4242);
+
+  const item = s.items[0];
+  assert.ok(item);
+  assert.equal(item.attempts, 1);
+  assert.equal(item.lastDownloadId, 4242);
+  assert.equal(item.nextAttemptAt, 0);
+  assert.equal(nextReady(s, 1_000)?.id, 'A');
+  assert.equal(s.items[1]?.lastDownloadId, null);
+});
+
+test('succeed removes the id from failed', () => {
+  let s = emptyState();
+  s = enqueue(s, [ref('A')], 'x', dl, 1);
+  s = fail(s, 'A', 3, 1_000);
+  s = fail(s, 'A', 3, 2_000);
+  s = fail(s, 'A', 3, 3_000);
+  assert.deepEqual(s.failed, ['A']);
+
+  s = enqueue(s, [ref('A')], 'x', dl, 4_000);
+  assert.equal(s.items.length, 1);
+  s = succeed(s, 'A');
+
+  assert.deepEqual(s.failed, []);
+  assert.deepEqual(s.seen, ['A']);
+  assert.equal(s.items.length, 0);
+});
+
+test('retryDelay follows the backoff schedule and clamps out-of-range attempts', () => {
+  assert.deepEqual([...RETRY_DELAYS_MS], [30_000, 120_000, 600_000]);
+  assert.equal(retryDelay(1), 30_000);
+  assert.equal(retryDelay(2), 120_000);
+  assert.equal(retryDelay(3), 600_000);
+  assert.equal(retryDelay(4), 600_000);
+  assert.equal(retryDelay(99), 600_000);
+  assert.equal(retryDelay(0), 30_000);
+  assert.equal(retryDelay(-1), 30_000);
+  assert.equal(retryDelay(Number.NaN), 30_000);
+  assert.equal(retryDelay(Number.POSITIVE_INFINITY), 30_000);
 });
 
 test('pause(false) clears the failure streak', () => {
@@ -155,10 +266,12 @@ test('transitions are idempotent when the item already left the queue', () => {
   let s = emptyState();
   s = enqueue(s, [ref('A'), ref('B')], 'x', dl, 1);
 
-  const once = fail(s, 'A', 3);
-  const twice = fail(once, 'A', 3);
-  assert.equal(twice.failureStreak, 1, 're-failing a removed item must not bump the streak');
-  assert.equal(twice.items.length, 1);
+  let removed = fail(s, 'A', 3);
+  removed = fail(removed, 'A', 3);
+  removed = fail(removed, 'A', 3);
+  assert.deepEqual(removed.failed, ['A']);
+  const again = fail(removed, 'A', 3);
+  assert.equal(again, removed, 're-failing a removed item must not bump the streak');
 
   const done = succeed(s, 'A');
   const doneAgain = succeed(done, 'A');

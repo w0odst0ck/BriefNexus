@@ -89,6 +89,12 @@ export default function Popup() {
           <dt>Saved</dt>
           <dd>{state.seen.length}</dd>
         </div>
+        {state.failed.length > 0 && (
+          <div>
+            <dt>Failed</dt>
+            <dd>{state.failed.length}</dd>
+          </div>
+        )}
       </dl>
 
       {state.paused && (

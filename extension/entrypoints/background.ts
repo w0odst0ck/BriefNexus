@@ -13,8 +13,16 @@ import {
   TICK_MINUTES,
   type Msg,
 } from '../core/constants.ts';
-import { itemIdFromFilename } from '../core/filename.ts';
-import { dequeue, enqueue, fail, head, pause, recordError, succeed } from '../core/queue.ts';
+import {
+  dequeue,
+  enqueue,
+  fail,
+  markAttempt,
+  nextReady,
+  pause,
+  recordError,
+  succeed,
+} from '../core/queue.ts';
 import type { QueueState } from '../core/types.ts';
 import { isEnabled, loadState, saveState, setEnabled } from '../lib/storage.ts';
 import { downloaderFor } from '../sources/index.ts';
@@ -79,51 +87,36 @@ async function scheduleRetry(): Promise<void> {
 
 interface Resolved {
   itemId: string;
-  state: 'in_progress' | 'complete' | 'interrupted';
+  state: 'in_progress' | 'complete' | 'interrupted' | 'missing';
   downloadId: number;
-  startedAt: number;
 }
 
-function rank(state: Resolved['state']): number {
-  if (state === 'complete') return 3;
-  if (state === 'in_progress') return 2;
-  return 1;
-}
+async function resolveDownloads(state: QueueState): Promise<Resolved[]> {
+  const resolved: Resolved[] = [];
 
-async function resolveDownloads(): Promise<Resolved[]> {
-  try {
-    const records = await browser.downloads.search({});
-    const best = new Map<string, Resolved>();
+  for (const item of state.items) {
+    if (item.lastDownloadId === null) continue;
 
-    for (const record of records) {
-      if (!record.filename || !record.filename.includes(DOWNLOAD_DIR)) continue;
-      const itemId = itemIdFromFilename(record.filename);
-      if (!itemId) continue;
+    try {
+      const [record] = await browser.downloads.search({ id: item.lastDownloadId });
+      if (!record) {
+        resolved.push({ itemId: item.id, state: 'missing', downloadId: item.lastDownloadId });
+        continue;
+      }
 
-      const state: Resolved['state'] =
+      const downloadState: Resolved['state'] =
         record.state === 'complete'
           ? 'complete'
           : record.state === 'in_progress'
             ? 'in_progress'
             : 'interrupted';
-
-      const startedAt = typeof record.startTime === 'string' ? Date.parse(record.startTime) : 0;
-      const candidate: Resolved = {
-        itemId,
-        state,
-        downloadId: record.id,
-        startedAt: Number.isFinite(startedAt) ? startedAt : 0,
-      };
-      const previous = best.get(itemId);
-      if (!previous || rank(state) > rank(previous.state)) {
-        best.set(itemId, candidate);
-      }
+      resolved.push({ itemId: item.id, state: downloadState, downloadId: item.lastDownloadId });
+    } catch {
+      // A later sweep retries the lookup for this item.
     }
-
-    return [...best.values()];
-  } catch {
-    return [];
   }
+
+  return resolved;
 }
 
 async function applyFailure(itemId: string, reason: string): Promise<void> {
@@ -150,9 +143,10 @@ async function applyFailure(itemId: string, reason: string): Promise<void> {
 }
 
 async function reconcile(): Promise<{ running: boolean; settled: boolean }> {
-  const [state, resolved] = await Promise.all([loadState(), resolveDownloads()]);
+  const state = await loadState();
   if (!state) return { running: false, settled: false };
 
+  const resolved = await resolveDownloads(state);
   const byId = new Map(resolved.map((r) => [r.itemId, r]));
   let next = state;
   let changed = false;
@@ -172,6 +166,9 @@ async function reconcile(): Promise<{ running: boolean; settled: boolean }> {
       const applied = succeed(next, item.id);
       if (applied === next) continue;
       next = applied;
+      settled = true;
+    } else if (record.state === 'missing') {
+      next = recordError(fail(next, item.id, MAX_FAILURE_STREAK), 'download record missing');
       settled = true;
     } else {
       next = recordError(fail(next, item.id, MAX_FAILURE_STREAK), 'download interrupted');
@@ -206,8 +203,12 @@ async function downloadOne(): Promise<void> {
     return;
   }
 
-  const item = head(state);
-  if (!item) return;
+  const item = nextReady(state);
+  if (!item) {
+    const nextAt = state.items.reduce((min, queued) => Math.min(min, queued.nextAttemptAt), Infinity);
+    if (Number.isFinite(nextAt)) await scheduleDelay(Math.max(Date.now(), nextAt));
+    return;
+  }
 
   const dl = downloaderFor(item.source);
   if (!dl) {
@@ -237,6 +238,11 @@ async function downloadOne(): Promise<void> {
     });
   } catch (error) {
     await applyFailure(item.id, error instanceof Error ? error.message : 'download failed');
+    return;
+  }
+
+  if (!(await saveState(markAttempt(state, item.id, downloadId)))) {
+    await scheduleRetry();
     return;
   }
 
@@ -320,8 +326,9 @@ export default defineBackground(() => {
     if (current !== 'complete' && current !== 'interrupted') return;
 
     void serialize(async () => {
-      const resolved = await resolveDownloads();
-      if (!resolved.some((r) => r.downloadId === delta.id)) return;
+      const state = await loadState();
+      if (!state) return;
+      if (!state.items.some((item) => item.lastDownloadId === delta.id)) return;
       await reconcile();
     });
   });

@@ -14,6 +14,20 @@ function isHttpsUrl(value: string): boolean {
   }
 }
 
+function asCount(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
+  return Math.max(0, Math.floor(value));
+}
+
+function asTimestamp(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return 0;
+  return value;
+}
+
+function asDownloadId(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
 function isItem(value: unknown): value is QueueItem {
   if (typeof value !== 'object' || value === null) return false;
   const it = value as Record<string, unknown>;
@@ -46,7 +60,27 @@ export function sanitizeState(raw: unknown): QueueState {
       if (!isItem(candidate)) continue;
       if (itemIds.has(candidate.id)) continue;
       itemIds.add(candidate.id);
-      items.push(candidate);
+      items.push({
+        id: candidate.id,
+        url: candidate.url,
+        filename: candidate.filename,
+        source: candidate.source,
+        addedAt: candidate.addedAt,
+        attempts: asCount(candidate.attempts),
+        nextAttemptAt: asTimestamp(candidate.nextAttemptAt),
+        lastDownloadId: asDownloadId(candidate.lastDownloadId),
+      });
+    }
+  }
+
+  const failed: string[] = [];
+  const failedIds = new Set<string>();
+  if (Array.isArray(obj.failed)) {
+    for (const candidate of obj.failed) {
+      if (typeof candidate !== 'string' || !isSafeId(candidate)) continue;
+      if (failedIds.has(candidate)) continue;
+      failedIds.add(candidate);
+      failed.push(candidate);
     }
   }
 
@@ -58,6 +92,7 @@ export function sanitizeState(raw: unknown): QueueState {
   return {
     items,
     seen,
+    failed,
     paused: obj.paused === true,
     failureStreak,
     lastError: typeof obj.lastError === 'string' ? obj.lastError.slice(0, 300) : null,
