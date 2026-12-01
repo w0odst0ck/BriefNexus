@@ -11,11 +11,12 @@ export function enqueue(
   now: number = Date.now(),
 ): QueueState {
   const seen = new Set(state.seen);
+  const abandoned = new Set(state.failed);
   const queued = new Set(state.items.map((i) => i.id));
   const items = [...state.items];
 
   for (const ref of refs) {
-    if (!ref.id || seen.has(ref.id) || queued.has(ref.id)) continue;
+    if (!ref.id || seen.has(ref.id) || abandoned.has(ref.id) || queued.has(ref.id)) continue;
     if (!dl.canHandle(ref.rawUrl)) continue;
 
     const finalUrl = dl.toFinalUrl(ref.rawUrl);
@@ -82,8 +83,6 @@ export function fail(
   if (!current) return state;
 
   const attempts = current.attempts + 1;
-  const failureStreak = state.failureStreak + 1;
-  const paused = failureStreak >= maxStreak ? true : state.paused;
 
   if (attempts < MAX_ATTEMPTS) {
     const items = state.items.map((item) =>
@@ -96,12 +95,19 @@ export function fail(
           }
         : item,
     );
-    return { ...state, items, failureStreak, paused };
+    return { ...state, items };
   }
 
   const items = state.items.filter((i) => i.id !== id);
   const failed = state.failed.includes(id) ? state.failed : [...state.failed, id];
-  return { ...state, items, failed, failureStreak, paused };
+  const failureStreak = state.failureStreak + 1;
+  return {
+    ...state,
+    items,
+    failed,
+    failureStreak,
+    paused: failureStreak >= maxStreak ? true : state.paused,
+  };
 }
 
 export function markAttempt(state: QueueState, id: string, downloadId: number): QueueState {

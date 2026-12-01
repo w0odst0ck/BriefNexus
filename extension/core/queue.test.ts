@@ -82,18 +82,51 @@ test('succeed marks seen so re-like never redownloads, and clears lastError', ()
   assert.equal(s.items.length, 0);
 });
 
-test('fail pauses after maxStreak consecutive failures', () => {
+test('retryable failures do not pause the queue', () => {
   let s = emptyState();
   s = enqueue(s, [ref('A'), ref('B'), ref('C')], 'x', dl, 1);
-  s = fail(s, 'A', 3);
-  assert.equal(s.paused, false);
-  s = fail(s, 'B', 3);
-  assert.equal(s.paused, false);
-  s = fail(s, 'C', 3);
-  assert.equal(s.paused, true);
-  assert.equal(s.failureStreak, 3);
+  s = fail(s, 'A', 3, 2);
+  s = fail(s, 'B', 3, 2);
+  s = fail(s, 'C', 3, 2);
+
+  assert.equal(s.paused, false, 'three items each backing off is not a system failure');
+  assert.equal(s.failureStreak, 0, 'only exhausted items count toward the streak');
   assert.equal(s.items.length, 3);
   assert.equal(s.failed.length, 0);
+});
+
+test('pauses once maxStreak items exhaust their retries', () => {
+  let s = emptyState();
+  s = enqueue(s, [ref('A'), ref('B'), ref('C')], 'x', dl, 1);
+
+  const exhaust = (id: string) => {
+    s = fail(s, id, 3);
+    s = fail(s, id, 3);
+    s = fail(s, id, 3);
+  };
+
+  exhaust('A');
+  assert.equal(s.paused, false);
+  assert.equal(s.failureStreak, 1);
+  exhaust('B');
+  assert.equal(s.paused, false);
+  exhaust('C');
+  assert.equal(s.paused, true);
+  assert.equal(s.failureStreak, 3);
+  assert.deepEqual(s.failed, ['A', 'B', 'C']);
+});
+
+test('enqueue ignores ids that already exhausted their retries', () => {
+  let s = emptyState();
+  s = enqueue(s, [ref('A')], 'x', dl, 1);
+  s = fail(s, 'A', 3);
+  s = fail(s, 'A', 3);
+  s = fail(s, 'A', 3);
+  assert.deepEqual(s.failed, ['A']);
+
+  s = enqueue(s, [ref('A')], 'x', dl, 9);
+  assert.equal(s.items.length, 0, 'an abandoned id must not be re-queued');
+  assert.deepEqual(s.failed, ['A']);
 });
 
 test('fail keeps the item queued and schedules a retry after the first failure', () => {
@@ -108,7 +141,7 @@ test('fail keeps the item queued and schedules a retry after the first failure',
   assert.equal(item.nextAttemptAt, 80_000);
   assert.ok(item.nextAttemptAt > 50_000);
   assert.equal(item.lastDownloadId, null);
-  assert.equal(s.failureStreak, 1);
+  assert.equal(s.failureStreak, 0, 'a retryable failure is not a system-level failure');
   assert.equal(s.paused, false);
   assert.deepEqual(s.failed, []);
 });
@@ -123,8 +156,8 @@ test('fail moves the item to failed after the third failure', () => {
 
   assert.equal(s.items.length, 0);
   assert.deepEqual(s.failed, ['A']);
-  assert.equal(s.failureStreak, 3);
-  assert.equal(s.paused, true);
+  assert.equal(s.failureStreak, 1, 'only the exhausted attempt counts');
+  assert.equal(s.paused, false, 'one exhausted item is below the pause threshold');
 
   const again = fail(s, 'A', 3, 4_000);
   assert.equal(again, s);
@@ -165,21 +198,33 @@ test('markAttempt records the download id and clears the backoff window', () => 
   assert.equal(s.items[1]?.lastDownloadId, null);
 });
 
-test('succeed removes the id from failed', () => {
+test('succeed clears the id from failed without leaving it queued', () => {
   let s = emptyState();
   s = enqueue(s, [ref('A')], 'x', dl, 1);
   s = fail(s, 'A', 3, 1_000);
   s = fail(s, 'A', 3, 2_000);
   s = fail(s, 'A', 3, 3_000);
   assert.deepEqual(s.failed, ['A']);
-
-  s = enqueue(s, [ref('A')], 'x', dl, 4_000);
-  assert.equal(s.items.length, 1);
-  s = succeed(s, 'A');
-
-  assert.deepEqual(s.failed, []);
-  assert.deepEqual(s.seen, ['A']);
   assert.equal(s.items.length, 0);
+
+  const direct = { ...s, items: [...s.items, { ...ref('A'), attempts: 0, nextAttemptAt: 0, lastDownloadId: null, url: 'https://pbs.twimg.com/media/A?format=jpg', filename: 'A.jpg', source: 'x', addedAt: 4 }] };
+  const done = succeed(direct, 'A');
+
+  assert.deepEqual(done.failed, [], 'succeed must clear a previously abandoned id');
+  assert.deepEqual(done.seen, ['A']);
+  assert.equal(done.items.length, 0);
+});
+
+test('pause(false) clears the failure streak', () => {
+  let s = emptyState();
+  s = enqueue(s, [ref('A')], 'x', dl, 1);
+  s = fail(s, 'A', 1);
+  s = fail(s, 'A', 1);
+  s = fail(s, 'A', 1);
+  assert.equal(s.paused, true);
+  s = pause(s, false);
+  assert.equal(s.paused, false);
+  assert.equal(s.failureStreak, 0);
 });
 
 test('retryDelay follows the backoff schedule and clamps out-of-range attempts', () => {
@@ -193,16 +238,6 @@ test('retryDelay follows the backoff schedule and clamps out-of-range attempts',
   assert.equal(retryDelay(-1), 30_000);
   assert.equal(retryDelay(Number.NaN), 30_000);
   assert.equal(retryDelay(Number.POSITIVE_INFINITY), 30_000);
-});
-
-test('pause(false) clears the failure streak', () => {
-  let s = emptyState();
-  s = enqueue(s, [ref('A')], 'x', dl, 1);
-  s = fail(s, 'A', 1);
-  assert.equal(s.paused, true);
-  s = pause(s, false);
-  assert.equal(s.paused, false);
-  assert.equal(s.failureStreak, 0);
 });
 
 test('dequeue removes pending items by id', () => {
