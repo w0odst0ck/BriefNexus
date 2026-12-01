@@ -202,3 +202,58 @@ test('collectMediaFromArticle keeps one ref per media id', async () => {
   const refs = collectMediaFromArticle(article);
   assert.deepEqual(refs.map((r) => r.id), ['AAA', 'BBB']);
 });
+
+test('collectMediaFromArticle excludes images owned by a nested article', async () => {
+  const { collectMediaFromArticle } = await import('../sources/x/index.ts');
+
+  type FakeEl = {
+    name: string;
+    parent: FakeEl | null;
+    children: FakeEl[];
+    attrs: Record<string, string>;
+    src?: string;
+    closest: (sel: string) => FakeEl | null;
+    querySelectorAll: (sel: string) => FakeEl[];
+  };
+
+  const make = (name: string, parent: FakeEl | null = null): FakeEl => {
+    const node: FakeEl = {
+      name,
+      parent,
+      children: [],
+      attrs: {},
+      closest: (sel: string) => {
+        let cur: FakeEl | null = node;
+        while (cur) {
+          if (sel === 'article' && cur.name === 'article') return cur;
+          cur = cur.parent;
+        }
+        return null;
+      },
+      querySelectorAll: () => {
+        const out: FakeEl[] = [];
+        const walk = (n: FakeEl) => {
+          if (n.name === 'img') out.push(n);
+          n.children.forEach(walk);
+        };
+        walk(node);
+        return out;
+      },
+    };
+    if (parent) parent.children.push(node);
+    return node;
+  };
+
+  const outer = make('article');
+  const inner = make('article', outer);
+  const innerImg = make('img', inner);
+  innerImg.src = 'https://pbs.twimg.com/media/INNER?format=jpg&name=small';
+  const outerImg = make('img', outer);
+  outerImg.src = 'https://pbs.twimg.com/media/OUTER?format=jpg&name=small';
+
+  const fromOuter = collectMediaFromArticle(outer as unknown as Element);
+  assert.deepEqual(fromOuter.map((r) => r.id), ['OUTER']);
+
+  const fromInner = collectMediaFromArticle(inner as unknown as Element);
+  assert.deepEqual(fromInner.map((r) => r.id), ['INNER']);
+});
