@@ -1,48 +1,83 @@
 # X Media Grab
 
-A browser extension that saves images from X.com posts you like — quietly, in the background, one at a time.
+Save the images from posts you like on X.com — automatically, quietly, one at a time.
 
-## What it does
+Like posts as you normally would. The images come to you.
 
-Turn it on, then like posts as you normally would. Images from those posts are queued and downloaded gradually to `Downloads/x-media/`.
+---
 
-Unlike posts remove their images from the queue.
+## Install
 
-## Usage
+Chrome 137 and later no longer load extensions from the command line, so install it yourself once:
 
-1. Install the extension.
-2. Click the icon and switch it **On**.
-3. Browse X.com and like posts that contain images.
-4. Images arrive in `Downloads/x-media/` at roughly one per minute, with random delays.
+1. Download or clone this repository.
+2. Open `chrome://extensions` in Chrome.
+3. Turn on **Developer mode** (top right).
+4. Click **Load unpacked** and select the `extension` folder.
 
-## Popup
+The extension icon appears in your toolbar. Pin it to keep it visible.
 
-- **On / Off** — whether likes are captured.
-- **Queued** — images waiting to download.
-- **Saved** — images already downloaded. These are never downloaded again.
-- **Download next now** — skip the wait and fetch one image immediately.
+---
 
-## When it stops
+## Use it
 
-After 3 consecutive failed downloads the extension pauses and shows a red `!` badge. Open the popup and press **Resume** to continue.
+1. Click the icon and switch it **On**.
+2. Browse X.com and **like** posts that contain images.
+3. Images land in `Downloads/x-media/`.
 
-## What it skips
+Downloads are spaced out — roughly one every 4–16 seconds, and one per minute at most. This keeps the load low and stays out of the way.
 
-Only images hosted on `pbs.twimg.com/media/` are downloaded. Avatars, emoji, and video thumbnails are ignored.
+**Unlike** a post and its images leave the queue before they download.
+
+---
+
+## The popup
+
+| | |
+|---|---|
+| **On / Off** | Whether likes are captured at all. Default is Off. |
+| **Queued** | Images waiting to be downloaded. |
+| **Saved** | Images already downloaded. Same image is never fetched twice. |
+| **Download next now** | Skip the wait and fetch one image immediately. |
+
+---
+
+## What it downloads
+
+Only images served from `pbs.twimg.com/media/`, always at original resolution.
+
+Not downloaded:
+
+- Avatars and banners
+- Emoji
+- Video and GIF thumbnails
+- Images you have already saved
+
+---
+
+## When it pauses
+
+After 3 failed downloads in a row, the extension stops and puts a red `!` badge on its icon. Open the popup to see the reason, then press **Resume**.
+
+Clicking **Resume** puts the queue back to work. The image that kept failing is skipped.
+
+If the browser is closed and reopened, the queue picks up where it left off. Nothing needs to be re-liked.
+
+---
 
 ## Permissions
 
-- `downloads` — save files.
-- `storage` — keep the queue between browser restarts.
-- `alarms` — schedule downloads while the browser is idle.
+| Permission | Why |
+|---|---|
+| `downloads` | Save the images. |
+| `storage` | Remember the queue across browser restarts. |
+| `alarms` | Schedule downloads while the browser is idle. |
+| `notifications` | Tell you when downloads have paused. |
 
-No access to any site other than X.com, and no data leaves your machine.
+The extension runs only on `x.com` and `twitter.com`. It does not read pages anywhere else, and nothing is sent off your machine.
 
-## Development
+---
 
-```bash
-npm install
-npm run dev      # Chrome with hot reload
-npm run build    # production build in .output/
-npm test         # unit tests for the queue core
-```
+## Requirements
+
+Chrome, Edge, or any Chromium browser with Manifest V3 support. X.com must be open in a tab for likes to be captured.
