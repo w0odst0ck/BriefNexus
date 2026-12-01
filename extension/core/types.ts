@@ -25,11 +25,12 @@ export interface QueueState {
   items: QueueItem[];
   seen: string[];
   failed: string[];
+  failedAt: Record<string, number>;
   paused: boolean;
   failureStreak: number;
   lastError: string | null;
 }
 
 export function emptyState(): QueueState {
-  return { items: [], seen: [], failed: [], paused: false, failureStreak: 0, lastError: null };
+  return { items: [], seen: [], failed: [], failedAt: {}, paused: false, failureStreak: 0, lastError: null };
 }

@@ -44,6 +44,17 @@ function isItem(value: unknown): value is QueueItem {
   );
 }
 
+function sanitizeFailedAt(raw: unknown): Record<string, number> {
+  if (typeof raw !== 'object' || raw === null) return {};
+  const out: Record<string, number> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!isSafeId(key)) continue;
+    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+    out[key] = value;
+  }
+  return out;
+}
+
 export function sanitizeState(raw: unknown): QueueState {
   const base = emptyState();
   if (typeof raw !== 'object' || raw === null) return base;
@@ -95,6 +106,7 @@ export function sanitizeState(raw: unknown): QueueState {
     failed,
     paused: obj.paused === true,
     failureStreak,
+    failedAt: sanitizeFailedAt(obj.failedAt),
     lastError: typeof obj.lastError === 'string' ? obj.lastError.slice(0, 300) : null,
   };
 }

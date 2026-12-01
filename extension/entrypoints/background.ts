@@ -9,17 +9,20 @@ import {
   JITTER_MAX_MS,
   JITTER_MIN_MS,
   MAX_FAILURE_STREAK,
+  FAILED_TTL_MS,
   SWEEP_RETRY_MS,
   TICK_MINUTES,
   type Msg,
 } from '../core/constants.ts';
 import {
+  clearAttempt,
   dequeue,
   enqueue,
   fail,
   markAttempt,
   nextReady,
   pause,
+  pruneFailed,
   recordError,
   succeed,
 } from '../core/queue.ts';
@@ -143,8 +146,10 @@ async function applyFailure(itemId: string, reason: string): Promise<void> {
 }
 
 async function reconcile(): Promise<{ running: boolean; settled: boolean }> {
-  const state = await loadState();
-  if (!state) return { running: false, settled: false };
+  const loaded = await loadState();
+  if (!loaded) return { running: false, settled: false };
+
+  const state = pruneFailed(loaded, FAILED_TTL_MS);
 
   const resolved = await resolveDownloads(state);
   const byId = new Map(resolved.map((r) => [r.itemId, r]));
@@ -168,7 +173,7 @@ async function reconcile(): Promise<{ running: boolean; settled: boolean }> {
       next = applied;
       settled = true;
     } else if (record.state === 'missing') {
-      next = recordError(fail(next, item.id, MAX_FAILURE_STREAK), 'download record missing');
+      next = clearAttempt(next, item.id);
       settled = true;
     } else {
       next = recordError(fail(next, item.id, MAX_FAILURE_STREAK), 'download interrupted');
@@ -241,8 +246,18 @@ async function downloadOne(): Promise<void> {
     return;
   }
 
-  if (!(await saveState(markAttempt(state, item.id, downloadId)))) {
-    await scheduleRetry();
+  let saved = await saveState(markAttempt(state, item.id, downloadId));
+  for (let retry = 0; !saved && retry < 3; retry++) {
+    await new Promise((resolve) => setTimeout(resolve, 150 * (retry + 1)));
+    const fresh = await loadState();
+    if (!fresh) continue;
+    saved = await saveState(markAttempt(fresh, item.id, downloadId));
+  }
+
+  if (!saved) {
+    // Without the download id the finished download cannot be matched back to
+    // this item, so abandon the attempt instead of downloading it twice later.
+    await applyFailure(item.id, 'could not record the download');
     return;
   }
 

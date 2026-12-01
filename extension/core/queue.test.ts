@@ -5,11 +5,13 @@ import { buildFilename, isAllowedUrl, isSafeId } from './guard.ts';
 import {
   dequeue,
   enqueue,
+  clearAttempt,
   fail,
   head,
   markAttempt,
   nextReady,
   pause,
+  pruneFailed,
   recordError,
   recover,
   succeed,
@@ -404,4 +406,37 @@ test('collectMediaFromArticle excludes images owned by a nested article', async 
 
   const fromInner = collectMediaFromArticle(inner as unknown as Element);
   assert.deepEqual(fromInner.map((r) => r.id), ['INNER']);
+});
+
+test('pruneFailed forgets abandoned ids after the ttl so they can be retried', () => {
+  let s = emptyState();
+  s = enqueue(s, [ref('A')], 'x', dl, 1_000);
+  s = fail(s, 'A', 3, 2_000);
+  s = fail(s, 'A', 3, 3_000);
+  s = fail(s, 'A', 3, 4_000);
+  assert.deepEqual(s.failed, ['A']);
+  assert.equal(s.failedAt['A'], 4_000);
+
+  const stillFresh = pruneFailed(s, 10_000, 10_000);
+  assert.deepEqual(stillFresh.failed, ['A'], 'inside the ttl the id stays abandoned');
+
+  const expired = pruneFailed(s, 10_000, 20_000);
+  assert.deepEqual(expired.failed, [], 'past the ttl the id is forgotten');
+  assert.deepEqual(expired.failedAt, {});
+
+  const requeued = enqueue(expired, [ref('A')], 'x', dl, 21_000);
+  assert.equal(requeued.items.length, 1, 'a forgotten id can queue again');
+  assert.equal(requeued.items[0]?.attempts, 0);
+});
+
+test('missing download records do not consume the retry budget', () => {
+  let s = emptyState();
+  s = enqueue(s, [ref('A')], 'x', dl, 1_000);
+  assert.equal(s.items[0]?.attempts, 0);
+
+  const cleared = clearAttempt(s, 'A');
+  assert.equal(cleared.items[0]?.attempts, 0);
+  assert.equal(cleared.items[0]?.lastDownloadId, null);
+  assert.equal(cleared.items[0]?.nextAttemptAt, 0);
+  assert.equal(cleared.failureStreak, 0);
 });

@@ -73,6 +73,30 @@ export function succeed(state: QueueState, id: string): QueueState {
   };
 }
 
+export function clearAttempt(state: QueueState, id: string): QueueState {
+  if (!state.items.some((i) => i.id === id)) return state;
+  const items = state.items.map((item) =>
+    item.id === id ? { ...item, lastDownloadId: null, nextAttemptAt: 0 } : item,
+  );
+  return { ...state, items };
+}
+
+export function pruneFailed(
+  state: QueueState,
+  ttlMs: number,
+  now: number = Date.now(),
+): QueueState {
+  const kept = state.failed.filter((id) => {
+    const item = state.failedAt[id];
+    return typeof item === 'number' && now - item < ttlMs;
+  });
+  if (kept.length === state.failed.length) return state;
+
+  const failedAt: Record<string, number> = {};
+  for (const id of kept) failedAt[id] = state.failedAt[id]!;
+  return { ...state, failed: kept, failedAt };
+}
+
 export function fail(
   state: QueueState,
   id: string,
@@ -105,6 +129,7 @@ export function fail(
     ...state,
     items,
     failed,
+    failedAt: { ...state.failedAt, [id]: now },
     failureStreak,
     paused: failureStreak >= maxStreak ? true : state.paused,
   };
