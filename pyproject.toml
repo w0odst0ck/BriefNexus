@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "briefnexus"
+version = "2.0.0"
+description = "可复用的网页采集能力库：抓取、正文抽取、CDP 渲染、声明式采集器"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "w0odst0ck" }]
+keywords = ["scraper", "crawler", "extraction", "render", "collector"]
+
+dependencies = [
+    "requests>=2.34.2",
+    "beautifulsoup4>=4.15.0",
+    "PyYAML>=6.0.3",
+    "feedparser>=6.0.14",
+]
+
+[project.optional-dependencies]
+# 正文抽取：体积较大且可选，装了就自动用，没装则退到 bs4 兜底
+extract = ["trafilatura>=2.0", "readabilipy>=0.3"]
+# CDP 渲染：需要单独装浏览器
+render = ["playwright>=1.40"]
+dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.6"]
+
+[project.urls]
+Homepage = "https://github.com/w0odst0ck/BriefNexus"
+Source = "https://github.com/w0odst0ck/BriefNexus"
+
+[tool.setuptools.packages.find]
+include = ["briefnexus*"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100

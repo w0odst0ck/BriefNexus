@@ -20,6 +20,7 @@ import inspect
 import json
 import logging
 import os
+import subprocess
 import sys
 import time
 from contextlib import asynccontextmanager
@@ -102,6 +103,37 @@ def validate_params(cls, params: dict) -> str | None:
 
 
 # ---------- 响应转换 ----------
+
+def _module_available(name: str) -> bool:
+    """依赖是否已安装(用于能力自描述，不 import 具体符号)。"""
+    import importlib.util
+    try:
+        return importlib.util.find_spec(name) is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def _render_available() -> bool:
+    """CDP 渲染是否可用。
+
+    渲染走**独立 venv 的子进程**（BN_RENDER_PYTHON），playwright 不装在本服务 venv 里，
+    所以不能用 _module_available("playwright") 判断——必须去子进程解释器里验。
+    只看解释器存在是不够的：playwright 包缺失时渲染照样失败。
+    """
+    try:
+        from intel.core.render import _default_render_python
+        py = _default_render_python()
+    except Exception:
+        return False
+    if not os.path.exists(py):
+        return False
+    try:
+        r = subprocess.run([py, "-c", "import playwright"], capture_output=True,
+                           timeout=10, check=False)
+        return r.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
 
 def item_to_api(row: dict) -> dict:
     """DB items 行 → API 响应(NewsItem 协议泛化版,透传 raw_data)"""
@@ -438,6 +470,62 @@ def create_app(cfg: dict | None = None, scheduler_opts: dict | None = None) -> F
             raise HTTPException(status_code=409,
                                 detail=f"only failed task can be retried, current: {task['status']}")
         return {"status": store.STATUS_PENDING}
+
+    @router.get("/v1/capabilities")
+    @router.get("/capabilities")
+    def capabilities():
+        """能力自描述(v2): 让 SDK 与新产品自省，不必翻文档。
+
+        返回: 版本 / 源清单(含参数规格) / 正文抽取器 / 渲染能力 / 配额限制
+        """
+        srcs = list_sources()
+        enriched = []
+        for s in srcs:
+            cls = None
+            try:
+                if s.get("module"):
+                    cls = config.resolve_collector_class(s["module"])
+            except Exception:                       # 解析失败不影响整体自描述
+                cls = None
+            schema = getattr(cls, "PARAM_SCHEMA", None) or {}
+            enriched.append({
+                "name": s["name"],
+                "display": s.get("display_name") or s["name"],
+                "module": s.get("module"),
+                "domains": s.get("domains", []),
+                # 注意与 /sources 的 params 区分：那里是**配置值**，这里是**参数规格**
+                # （类型/默认值/说明）。同名会让两处语义混淆，故用 param_schema。
+                "param_schema": schema,
+                "config": s.get("params") or {},     # 当前生效的配置值
+                "active": s.get("active", True),
+                "last_used": s.get("last_used"),
+                "success_count": s.get("success_count", 0),
+            })
+
+        extractors = []
+        for name, prio, note in (
+            ("trafilatura", 1, "学术级抽取，保留段落结构"),
+            ("readabilipy", 2, "Mozilla readability 移植，覆盖 trafilatura 失败场景"),
+            ("bs4", 3, "BeautifulSoup 去噪兜底，零依赖"),
+        ):
+            extractors.append({"name": name, "priority": prio, "note": note,
+                               "installed": _module_available(name if name != "bs4" else "bs4")})
+
+        storage = os.environ.get("BN_STORAGE", "memory")
+        return {
+            "version": "2.0",
+            "sources": enriched,
+            "extractors": extractors,
+            "render": {
+                "available": _render_available(),
+                "note": "CDP 渲染，需 playwright + chromium；未装则自动降级静态",
+            },
+            "limits": {
+                "storage": storage,
+                "ttl_seconds": int(os.environ.get("BN_TTL_S", "3600")),
+                "max_items": int(os.environ.get("BN_ITEM_PAGE_MAX", "500")),
+            },
+        }
 
     @router.get("/sources")
     @router.get("/v1/sources")
