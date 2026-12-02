@@ -65,7 +65,7 @@ class Verdict:
     layer: BlockLayer
     reason: str  # 人话解释
     retryable: bool  # 是否值得重试（429 不退让 → False）
-    suggestion: str  # 建议动作：降频 / 换 IP / 换渲染 / 停止
+    suggestion: str  # slow_down | rotate_proxy | use_render | stop | none
     evidence: dict = field(default_factory=dict)
 
 
@@ -209,7 +209,7 @@ def _diagnose(status, body: str, headers, source: str, extra_markers=None) -> Ve
                 BlockLayer.NONE,
                 "2xx 且内容完整，没有被拦",
                 False,
-                "无需处理",
+                "none",
                 evidence,
             )
         # 2xx 但内容异常小：只有带壳特征才算特征层；带挑战词算内容层；
@@ -221,7 +221,7 @@ def _diagnose(status, body: str, headers, source: str, extra_markers=None) -> Ve
                 BlockLayer.FINGERPRINT,
                 "2xx 但内容异常小，且命中 JS 壳特征：内容需要浏览器执行 JS 才渲染",
                 False,
-                "换渲染",
+                "use_render",
                 evidence,
             )
         if challenge_hits:
@@ -231,7 +231,7 @@ def _diagnose(status, body: str, headers, source: str, extra_markers=None) -> Ve
                 BlockLayer.CHALLENGE,
                 f"2xx 但内容异常小，且命中挑战关键词「{challenge_hits[0]}」",
                 False,
-                "停止",
+                "stop",
                 evidence,
             )
         if content_length == 0:
@@ -246,7 +246,7 @@ def _diagnose(status, body: str, headers, source: str, extra_markers=None) -> Ve
             BlockLayer.NONE,
             "2xx 且无壳/挑战特征（内容较短但可读）",
             False,
-            "无需处理",
+            "none",
             evidence,
         )
 
@@ -259,7 +259,7 @@ def _diagnose(status, body: str, headers, source: str, extra_markers=None) -> Ve
             BlockLayer.CHALLENGE,
             f"命中验证码/挑战关键词「{challenge_hits[0]}」：站点在主动挑战",
             False,
-            "停止",
+            "stop",
             evidence,
         )
 
@@ -269,7 +269,7 @@ def _diagnose(status, body: str, headers, source: str, extra_markers=None) -> Ve
             BlockLayer.REQUEST,
             "429：请求层限速，说明访问频率超过站点阈值",
             False,
-            "降频",
+            "slow_down",
             evidence,
         )
     if status == 403:
@@ -280,14 +280,14 @@ def _diagnose(status, body: str, headers, source: str, extra_markers=None) -> Ve
                 BlockLayer.CHALLENGE,
                 "403 且响应头带 WAF 特征：被防火墙规则主动拒绝",
                 False,
-                "停止",
+                "stop",
                 evidence,
             )
         return _verdict(
             BlockLayer.REQUEST,
             "403：请求层拒绝，通常是 IP/UA/频率问题",
             False,
-            "换 IP",
+            "rotate_proxy",
             evidence,
         )
 
@@ -404,13 +404,13 @@ def diagnose_exception(exc: Exception) -> Verdict:
 
         # 超时（含 requests 的 ConnectTimeout/ReadTimeout）→ 请求层，可重试。
         if isinstance(exc, (requests.exceptions.Timeout, TimeoutError)):
-            return verdict("请求超时：网络慢或被限速", True, "降频")
+            return verdict("请求超时：网络慢或被限速", True, "slow_down")
         # TLS/SSL 握手失败：出口 IP 或 TLS 指纹可疑，换出口再试。
         if isinstance(exc, (requests.exceptions.SSLError, ssl.SSLError)):
-            return verdict("TLS/SSL 握手失败：出口 IP 或 TLS 指纹可疑", False, "换 IP")
+            return verdict("TLS/SSL 握手失败：出口 IP 或 TLS 指纹可疑", False, "rotate_proxy")
         # 代理错误：代理不可用，换池子里的下一个。
         if isinstance(exc, requests.exceptions.ProxyError):
-            return verdict("代理不可用：连不上代理出口", True, "换 IP")
+            return verdict("代理不可用：连不上代理出口", True, "rotate_proxy")
         # 连接被重置/中断：典型的 IP 级封禁或链路干扰。
         if isinstance(
             exc,
@@ -422,13 +422,13 @@ def diagnose_exception(exc: Exception) -> Verdict:
                 ConnectionError,
             ),
         ):
-            return verdict("连接被重置/中断：常见于 IP 级封禁或链路干扰", True, "换 IP")
+            return verdict("连接被重置/中断：常见于 IP 级封禁或链路干扰", True, "rotate_proxy")
         # HTTPError 自带状态码，但这里拿不到响应体，让调用方改用响应诊断。
         if isinstance(exc, requests.exceptions.HTTPError):
             return verdict("HTTP 错误（带状态码），请用 diagnose_response 看具体层", False, "人工排查")
         # 其它 requests 异常：仍属请求层，可重试。
         if isinstance(exc, requests.exceptions.RequestException):
-            return verdict("请求异常（网络/协议层）", True, "换 IP")
+            return verdict("请求异常（网络/协议层）", True, "rotate_proxy")
 
         return _unknown(
             f"未识别的异常类型 {type(exc).__name__}，无法判断被哪层拦",

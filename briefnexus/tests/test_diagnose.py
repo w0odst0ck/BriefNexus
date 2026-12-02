@@ -57,7 +57,7 @@ def test_429_is_request_layer_and_not_retryable():
 
     assert verdict.layer is BlockLayer.REQUEST
     assert verdict.retryable is False, "429 要退让，不能重试（否则升级成验证码）"
-    assert verdict.suggestion == "降频"
+    assert verdict.suggestion == "slow_down"
     assert verdict.evidence["status"] == 429
     _assert_evidence(verdict)
 
@@ -74,7 +74,7 @@ def test_403_plain_body_is_request_layer():
 
     assert verdict.layer is BlockLayer.REQUEST
     assert verdict.retryable is False
-    assert verdict.suggestion == "换 IP"
+    assert verdict.suggestion == "rotate_proxy"
     _assert_evidence(verdict)
 
 
@@ -102,7 +102,7 @@ def test_small_page_with_js_shell_is_fingerprint():
 
     assert verdict.layer is BlockLayer.FINGERPRINT
     assert verdict.retryable is False
-    assert verdict.suggestion == "换渲染"
+    assert verdict.suggestion == "use_render"
     assert verdict.evidence["keyword"] == "enable javascript"
     assert verdict.evidence["content_length"] < 2048
     _assert_evidence(verdict)
@@ -138,7 +138,7 @@ def test_captcha_keyword_is_challenge():
 
     assert verdict.layer is BlockLayer.CHALLENGE
     assert verdict.retryable is False
-    assert verdict.suggestion == "停止"
+    assert verdict.suggestion == "stop"
     assert verdict.evidence["keyword"] == "验证码"
     _assert_evidence(verdict)
 
@@ -257,7 +257,7 @@ def test_timeout_is_retryable_request_layer():
 
     assert verdict.layer is BlockLayer.REQUEST
     assert verdict.retryable is True
-    assert verdict.suggestion == "降频"
+    assert verdict.suggestion == "slow_down"
 
 
 def test_ssl_error_is_not_retryable():
@@ -265,7 +265,7 @@ def test_ssl_error_is_not_retryable():
 
     assert verdict.layer is BlockLayer.REQUEST
     assert verdict.retryable is False
-    assert verdict.suggestion == "换 IP"
+    assert verdict.suggestion == "rotate_proxy"
 
 
 def test_unknown_exception_is_unknown():

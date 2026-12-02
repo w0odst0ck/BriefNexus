@@ -206,17 +206,7 @@ Returns everything a client needs to self-configure:
 
 ## Anti-bot toolkit
 
-Scraping real sites means dealing with rate limits, fingerprinting, and challenge pages.
-This package ships the machinery so you don't rebuild it for every source.
-
-```python
-from briefnexus.antiblock import (
-    Throttle, RetryPolicy, UserAgentPool, ProxyPool,
-    SessionFactory, StealthProfile, diagnose_response, PersistentBrowser,
-)
-```
-
-### One-liner: a session that behaves
+Rate limiting, retries, fingerprinting, and challenge detection — ready to use.
 
 ```python
 from briefnexus.antiblock import SessionFactory
@@ -225,94 +215,57 @@ sess = SessionFactory().build(cookies={"session": "abc"})
 resp = sess.get("https://example.com/list")     # throttled + retried + proxied
 ```
 
-`SessionFactory` wires together UA rotation, per-host throttling, 5xx retry, and proxy
-rotation. `ThrottledSession` subclasses `requests.Session`, so it drops into any
-existing collector unchanged.
+`ThrottledSession` is a drop-in `requests.Session` subclass.
 
-### Diagnose what stopped you
-
-Anti-bot is a four-layer funnel. Knowing *which* layer blocked you tells you what to change:
-
-| Layer | Symptom | Action |
-|---|---|---|
-| `request` | 429, IP ban, UA rejected | Slow down, rotate IP / UA — **no browser needed** |
-| `fingerprint` | Empty shell, JS-only page | Switch to rendering + fingerprint fixes |
-| `behavior` | Suspicious mouse/scroll patterns | Add human-like interaction |
-| `challenge` | CAPTCHA, WAF rule, signed API | Cheapest to route around; otherwise human |
+### Detect what blocked you
 
 ```python
 from briefnexus.antiblock import diagnose_response
 
 v = diagnose_response(resp)
-print(v.layer, v.suggestion, v.retryable)
-# BlockLayer.CHALLENGE  '停止'  False
+print(v.layer)        # request | fingerprint | behavior | challenge
+print(v.suggestion)   # slow_down | rotate_proxy | use_render | stop | none
+print(v.retryable)    # False for 429
 ```
 
-Site-specific challenge wording (e.g. a particular site's risk-control message) is
-application knowledge, not library knowledge — pass it in:
+Site-specific markers:
 
 ```python
 v = diagnose_response(resp, extra_markers=["YOUR_SITE_MARKER"])
 ```
 
-### 429 is a step back, not a retry
-
-Retrying a 429 tells the risk engine you're a script (humans don't hammer). That
-escalates you from "rate-limited" to "show me a CAPTCHA". So `RetryPolicy` retries
-**5xx only**, and 429 triggers a throttle penalty instead:
+### Browser sessions
 
 ```python
-throttle.penalize("example.com")   # interval doubles, capped at 16x
-throttle.reward("example.com")     # successful calls decay it back
+from briefnexus.antiblock import StealthProfile, PersistentBrowser
+from briefnexus.antiblock import apply_context_options, apply_stealth
+
+with PersistentBrowser("/path/to/profile") as b:
+    b.inject_cookies(cookies)
+    page = b.visit("https://example.com/dashboard")
+    cookies = b.export_cookies(domain_filter="example.com")
 ```
 
-### Fingerprint consistency
-
-Headless browsers leak a dozen detectable defaults. `StealthProfile` keeps the four
-dimensions that must agree — UA, platform, timezone, locale — plus a stealth JS bundle
-covering `navigator.webdriver`, plugins, WebGL, canvas noise, and `chrome.runtime`.
+Render with a consistent fingerprint:
 
 ```python
-from briefnexus.antiblock import StealthProfile, apply_context_options, apply_stealth
-
 profile = StealthProfile.windows_zh()
 ctx = browser.new_context(**apply_context_options(profile))
-apply_stealth(page, profile)          # call before goto
+apply_stealth(page, profile)      # before goto
 ```
-
-> Inconsistent spoofing is *worse* than none: changing UA without changing `platform`
-> is itself a signal.
-
-### Persistent login sessions
-
-Sites that need login can't be scraped from a fresh context each time. `PersistentBrowser`
-reuses a Chrome profile so cookies survive across runs:
-
-```python
-from briefnexus.antiblock import PersistentBrowser
-
-with PersistentBrowser("/path/to/profile", user_agent=UA) as b:
-    b.inject_cookies(credential_cookies)
-    page = b.visit("https://example.com/dashboard")
-    fresh = b.export_cookies(domain_filter="example.com")
-```
-
-> **Note:** most login-gated sites detect `headless=True` and refuse to render.
-> Run under a virtual display instead:
-> `xvfb-run -a --server-args="-screen 0 1920x1080x24" python your_script.py`
 
 ### Modules
 
-| Module | What it does |
+| Module | Import |
 |---|---|
-| `throttle` | Per-key rate limiting + penalty/reward on 429 |
-| `retry` | Exponential backoff for 5xx, honours `Retry-After` |
-| `useragent` | UA pool with matching `sec-ch-ua` client hints |
-| `proxy` | Proxy rotation with cooldown on failure |
-| `session` | `ThrottledSession` — drop-in `requests.Session` |
-| `stealth` | Fingerprint consistency + anti-detection JS |
-| `diagnose` | Four-layer block classification |
-| `browser` | Persistent profile sessions (Xvfb friendly) |
+| `throttle` | `Throttle` — per-host rate limiting |
+| `retry` | `RetryPolicy` — 5xx backoff |
+| `useragent` | `UserAgentPool` — UA + client hints |
+| `proxy` | `ProxyPool` — rotation with cooldown |
+| `session` | `SessionFactory`, `ThrottledSession` |
+| `stealth` | `StealthProfile`, `apply_stealth` |
+| `diagnose` | `diagnose_response`, `diagnose_html` |
+| `browser` | `PersistentBrowser` |
 
 ## Adding a source
 
