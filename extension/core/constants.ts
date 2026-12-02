@@ -9,12 +9,15 @@ export const MAX_FAILURE_STREAK = 3;
 export const MAX_ATTEMPTS = 3;
 export const FAILED_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const SWEEP_RETRY_MS = 30_000;
-export const DOWNLOAD_DIR = 'x-media';
+export const DEFAULT_DOWNLOAD_DIR = 'x-media';
+export const SETTINGS_KEY = 'settings';
 
 export type Msg =
   | { type: 'enqueue'; refs: { id: string; rawUrl: string }[] }
   | { type: 'remove'; ids: string[] }
   | { type: 'state' }
   | { type: 'setEnabled'; enabled: boolean }
+  | { type: 'setDir'; dir: string }
+  | { type: 'clearQueue' }
   | { type: 'resume' }
   | { type: 'drainNow' };

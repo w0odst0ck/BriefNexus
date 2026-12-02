@@ -1,8 +1,9 @@
 import { browser } from 'wxt/browser';
 
 import { emptyState, type QueueItem, type QueueState } from '../core/types.ts';
-import { ENABLED_KEY, MAX_FAILURE_STREAK, STORAGE_KEY } from '../core/constants.ts';
+import { ENABLED_KEY, MAX_FAILURE_STREAK, SETTINGS_KEY, STORAGE_KEY } from '../core/constants.ts';
 import { isSafeId } from '../core/guard.ts';
+import { DEFAULT_SETTINGS, sanitizeSettings, type Settings } from '../core/settings.ts';
 
 const SAFE_FILENAME = /^[A-Za-z0-9_-]{1,128}\.[a-z0-9]{2,5}$/;
 
@@ -144,6 +145,24 @@ export async function isEnabled(): Promise<boolean> {
 export async function setEnabled(enabled: boolean): Promise<boolean> {
   try {
     await browser.storage.local.set({ [ENABLED_KEY]: enabled });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function loadSettings(): Promise<Settings> {
+  try {
+    const got = await browser.storage.local.get(SETTINGS_KEY);
+    return sanitizeSettings(got[SETTINGS_KEY]);
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+export async function saveSettings(settings: Settings): Promise<boolean> {
+  try {
+    await browser.storage.local.set({ [SETTINGS_KEY]: sanitizeSettings(settings) });
     return true;
   } catch {
     return false;

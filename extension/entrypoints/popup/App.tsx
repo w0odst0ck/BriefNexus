@@ -24,6 +24,7 @@ export default function Popup() {
   const [state, setState] = useState<QueueState | null>(null);
   const [enabled, setEnabled] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmingClear, setConfirmingClear] = useState(false);
 
   const load = useCallback(async (): Promise<string | null> => {
     const reply = await call({ type: 'state' });
@@ -47,6 +48,10 @@ export default function Popup() {
     return () => clearInterval(timer);
   }, [load]);
 
+  useEffect(() => {
+    if (state && state.items.length === 0) setConfirmingClear(false);
+  }, [state]);
+
   const run = async (message: Msg) => {
     const reply = await call(message);
     if (!reply.ok) {
@@ -68,6 +73,9 @@ export default function Popup() {
     );
   }
 
+  const newUser = state.items.length === 0 && state.seen.length === 0;
+  const queued = state.items.length;
+
   return (
     <div className="popup">
       <header>
@@ -83,7 +91,14 @@ export default function Popup() {
       <dl>
         <div>
           <dt>Queued</dt>
-          <dd>{state.items.length}</dd>
+          <dd>
+            {queued}
+            {queued > 0 && (
+              <button className="link clear" onClick={() => setConfirmingClear(true)}>
+                Clear
+              </button>
+            )}
+          </dd>
         </div>
         <div>
           <dt>Saved</dt>
@@ -96,6 +111,36 @@ export default function Popup() {
           </div>
         )}
       </dl>
+
+      {newUser && (
+        <p className="hint">
+          {enabled
+            ? "It's on. Like a post with images on X.com to try it."
+            : 'Turn it on, then like posts with images on X.com. Images download automatically.'}
+        </p>
+      )}
+
+      {confirmingClear && queued > 0 && (
+        <div className="confirm">
+          <p>
+            {queued} {queued === 1 ? 'image is' : 'images are'} still waiting to download. Clearing
+            stops them from being downloaded. Images already saved are not affected and will not be
+            downloaded again.
+          </p>
+          <div className="confirm-actions">
+            <button onClick={() => setConfirmingClear(false)}>Cancel</button>
+            <button
+              className="danger"
+              onClick={() => {
+                setConfirmingClear(false);
+                void run({ type: 'clearQueue' });
+              }}
+            >
+              Clear {queued}
+            </button>
+          </div>
+        </div>
+      )}
 
       {state.paused && (
         <div className="alert">
@@ -115,6 +160,12 @@ export default function Popup() {
           Download next now
         </button>
       </footer>
+
+      <div className="settings-row">
+        <button className="link" onClick={() => void browser.runtime.openOptionsPage()}>
+          Settings
+        </button>
+      </div>
     </div>
   );
 }

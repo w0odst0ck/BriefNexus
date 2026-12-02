@@ -5,7 +5,6 @@ import { jitterDelay } from '../core/backoff.ts';
 import {
   ALARM_DELAY,
   ALARM_TICK,
-  DOWNLOAD_DIR,
   JITTER_MAX_MS,
   JITTER_MIN_MS,
   MAX_FAILURE_STREAK,
@@ -14,6 +13,7 @@ import {
   TICK_MINUTES,
   type Msg,
 } from '../core/constants.ts';
+import { normalizeDir } from '../core/settings.ts';
 import {
   clearAttempt,
   dequeue,
@@ -27,7 +27,7 @@ import {
   succeed,
 } from '../core/queue.ts';
 import type { QueueState } from '../core/types.ts';
-import { isEnabled, loadState, saveState, setEnabled } from '../lib/storage.ts';
+import { isEnabled, loadSettings, loadState, saveSettings, saveState, setEnabled } from '../lib/storage.ts';
 import { downloaderFor } from '../sources/index.ts';
 
 let chain: Promise<unknown> = Promise.resolve();
@@ -233,11 +233,13 @@ async function downloadOne(): Promise<void> {
     return;
   }
 
+  const settings = await loadSettings();
+
   let downloadId: number;
   try {
     downloadId = await browser.downloads.download({
       url: finalUrl,
-      filename: `${DOWNLOAD_DIR}/${item.filename}`,
+      filename: `${settings.downloadDir}${item.filename}`,
       conflictAction: 'uniquify',
       saveAs: false,
     });
@@ -391,7 +393,42 @@ export default defineBackground(() => {
             await respond(sendResponse, { ok: false, reason: 'storage read failed' });
             return;
           }
-          await respond(sendResponse, { ok: true, state, enabled: await isEnabled() });
+          await respond(sendResponse, {
+            ok: true,
+            state,
+            enabled: await isEnabled(),
+            settings: await loadSettings(),
+          });
+          return;
+        }
+
+        if (message.type === 'setDir') {
+          const dir = normalizeDir(message.dir);
+          if (dir === null) {
+            await respond(sendResponse, { ok: false, reason: 'invalid directory' });
+            return;
+          }
+          const saved = await saveSettings({ downloadDir: dir });
+          await respond(
+            sendResponse,
+            saved ? { ok: true } : { ok: false, reason: 'storage write failed' },
+          );
+          return;
+        }
+
+        if (message.type === 'clearQueue') {
+          const state = await loadState();
+          if (!state) {
+            await respond(sendResponse, { ok: false, reason: 'storage read failed' });
+            return;
+          }
+          const next = { ...state, items: [] };
+          if (!(await saveState(next))) {
+            await respond(sendResponse, { ok: false, reason: 'storage write failed' });
+            return;
+          }
+          await renderBadge(next);
+          await respond(sendResponse, { ok: true });
           return;
         }
 

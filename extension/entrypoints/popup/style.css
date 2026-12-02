@@ -81,3 +81,59 @@ body {
 .popup footer button {
   width: 100%;
 }
+
+.popup .hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  opacity: 0.75;
+}
+
+.popup .confirm {
+  border: 1px solid #2f3336;
+  border-radius: 6px;
+  padding: 8px;
+}
+
+.popup .confirm p {
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.popup .confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.popup button.link {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: #1d9bf0;
+  padding: 0;
+}
+
+.popup button.link:hover {
+  text-decoration: underline;
+}
+
+.popup button.clear {
+  font-size: 11px;
+  margin-left: 8px;
+}
+
+.popup button.danger {
+  border-color: #d93025;
+  color: #d93025;
+}
+
+.popup .settings-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.popup .settings-row button.link {
+  font-size: 12px;
+}
