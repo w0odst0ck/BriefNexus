@@ -350,10 +350,19 @@ class MemoryStore:
                 if a is None:
                     a = agg[t["source"]] = {
                         "source": t["source"], "last_used": t["created_at"],
-                        "success_count": 0, "collector_spec": None}
+                        "success_count": 0, "fail_count": 0, "total_count": 0,
+                        "last_status": None, "last_error": None,
+                        "collector_spec": None}
                 a["last_used"] = max(a["last_used"], t["created_at"])
+                a["total_count"] += 1
                 if t["status"] == STATUS_DONE:
                     a["success_count"] += 1
+                elif t["status"] in TERMINAL_STATUSES:
+                    a["fail_count"] += 1
+                # 记录最新一次的状态（用于 capabilities 健康态判断）
+                if a["last_status"] is None or t["created_at"] >= a["last_used"]:
+                    a["last_status"] = t["status"]
+                    a["last_error"] = t.get("error")
                 spec = t.get("collector_spec")
                 if spec and (a["collector_spec"] is None or spec > a["collector_spec"]):
                     a["collector_spec"] = spec

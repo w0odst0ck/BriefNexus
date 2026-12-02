@@ -104,6 +104,39 @@ def validate_params(cls, params: dict) -> str | None:
 
 # ---------- 响应转换 ----------
 
+def _source_health(src: dict) -> dict:
+    """源健康态：由近 30 天任务记录推导，不额外发请求。
+
+    四态：
+      unknown  —— 从未跑过（新源 / 只配不用）
+      healthy  —— 最近一次成功，且失败率 < 30%
+      degraded —— 最近一次失败，或失败率 >= 30%
+      idle     —— 有记录但无终态（跑过但都被取消）
+    """
+    total = int(src.get("total_count") or 0)
+    ok = int(src.get("success_count") or 0)
+    fail = int(src.get("fail_count") or 0)
+    last = src.get("last_status")
+
+    if total == 0:
+        return {"state": "unknown", "runs": 0, "success": 0, "failed": 0,
+                "fail_rate": None, "last_status": None, "last_error": None}
+
+    settled = ok + fail
+    rate = round(fail / settled, 3) if settled else None
+
+    if settled == 0:
+        state = "idle"
+    elif last == "failed" or (rate is not None and rate >= 0.3):
+        state = "degraded"
+    else:
+        state = "healthy"
+
+    return {"state": state, "runs": total, "success": ok, "failed": fail,
+            "fail_rate": rate, "last_status": last,
+            "last_error": src.get("last_error")}
+
+
 def _module_available(name: str) -> bool:
     """依赖是否已安装(用于能力自描述，不 import 具体符号)。"""
     import importlib.util
@@ -389,6 +422,9 @@ def create_app(cfg: dict | None = None, scheduler_opts: dict | None = None) -> F
                     "quality": raw.get("quality", "good"),
                     "text": raw.get("text", ""),
                     "text_chars": raw.get("text_chars", 0),
+                    # 正文超过 max_chars 时告知调用方：拿到的是截断版而非全文
+                    "truncated": bool(raw.get("truncated")),
+                    "full_chars": raw.get("full_chars"),
                     "links": raw.get("links", []),
                     "images": raw.get("images", []),
                 }
@@ -506,6 +542,8 @@ def create_app(cfg: dict | None = None, scheduler_opts: dict | None = None) -> F
                 "active": s.get("active", True),
                 "last_used": s.get("last_used"),
                 "success_count": s.get("success_count", 0),
+                # 健康态：让调用方在选用源之前就知道它靠不靠得住
+                "health": _source_health(s),
             })
 
         extractors = []
@@ -563,6 +601,10 @@ def create_app(cfg: dict | None = None, scheduler_opts: dict | None = None) -> F
                 "active": True,
                 "last_used": act.get("last_used"),
                 "success_count": act.get("success_count") or 0,
+                "fail_count": act.get("fail_count") or 0,
+                "total_count": act.get("total_count") or 0,
+                "last_status": act.get("last_status"),
+                "last_error": act.get("last_error"),
             })
         # 动态: 最近 30 天 tasks 里有 collector_spec 的活跃源(不在静态名单)
         for source, act in activity.items():

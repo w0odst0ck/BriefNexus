@@ -36,6 +36,32 @@ MIN_STATIC_CHARS = 500
 MAX_CHARS = 50_000
 # 提取链接上限
 MAX_LINKS = 200
+# 429 限流重试：退避指数 + 遵守 Retry-After，但不无限等
+MAX_429_RETRY = 2            # 最多重试 2 次（共 3 次请求）
+RETRY_429_BASE = 2.0         # 首次退避秒数
+RETRY_429_CAP = 30.0         # 单次退避上限，再长就该直接报错
+RETRY_AFTER_CAP = 60.0       # 服务端 Retry-After 上限（防被挂几分钟）
+
+def _parse_retry_after(headers) -> float | None:
+    """解析 Retry-After（秒数形式）；非法/缺失返回 None。
+
+    只支持 delta-seconds 形式（多数 API 用它）；HTTP-date 形式这里不解析，
+    返回 None 让调用方走指数退避。
+    """
+    if not headers:
+        return None
+    raw = None
+    for k in ("Retry-After", "retry-after"):
+        if k in headers:
+            raw = headers[k]
+            break
+    if raw is None:
+        return None
+    try:
+        return min(max(float(str(raw).strip()), 0.0), RETRY_AFTER_CAP)
+    except (TypeError, ValueError):
+        return None
+
 
 DEFAULT_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -75,6 +101,7 @@ class GenericUrlCollector(BaseCollector):
         self.timeout = float(timeout)
         self._http_error = 0        # 静态/渲染任一路径遇到的 HTTP 错误码（0=无）
         self._fail_reason = ""      # 失败原因（给上层/调用方看，不含敏感信息）
+        self._retry_after = None    # 429 时服务端给的 Retry-After（秒）
 
     # ---------- 主流程 ----------
 
@@ -93,8 +120,26 @@ class GenericUrlCollector(BaseCollector):
             html, _status = self._fetch_static(sess)
             method = "static"
 
+        # ①a 429 限流 → 按退避重试静态抓取（渲染同样会被限流，没必要降级）
+        if not self.force_render and self._http_error == 429:
+            retries = 0
+            while retries < MAX_429_RETRY:
+                delay = self._backoff_seconds(retries)
+                logger.warning("遇到 429 限流，%.1fs 后重试（第 %d/%d 次）：%s",
+                               delay, retries + 1, MAX_429_RETRY, self.url[:80])
+                time.sleep(delay)
+                retries += 1
+                self._http_error = 0
+                self._retry_after = None
+                html, _status = self._fetch_static(sess)
+                if self._http_error != 429:
+                    break
+            if self._http_error == 429:
+                return [self._error_item(
+                    f"目标持续限流（HTTP 429），已重试 {MAX_429_RETRY} 次")]
+
         # ①b 明确的客户端/服务端错误 → 直接失败，不进渲染降级
-        # 404/410 渲染还是 404，白白多等几十秒；429 限流则值得重试
+        # 404/410 渲染还是 404，白白多等几十秒
         if self._http_error >= 400 and self._http_error != 429:
             logger.error("目标返回 HTTP %d，跳过渲染降级：%s",
                          self._http_error, self.url[:100])
@@ -126,7 +171,11 @@ class GenericUrlCollector(BaseCollector):
 
         # ③ 正文抽取（三级）
         text, extractor = self._extract(html)
-        text = text[: self.max_chars]
+        full_chars = len(text)
+        truncated = full_chars > self.max_chars
+        if truncated:
+            logger.info("正文 %d 字超过上限 %d，已截断", full_chars, self.max_chars)
+            text = text[: self.max_chars]
         soup = BeautifulSoup(html, "html.parser")
         title = self._title(soup)
 
@@ -145,7 +194,8 @@ class GenericUrlCollector(BaseCollector):
 
         logger.info("抓取成功 %s | %s/%s | %d 字 | %.2fs",
                     self.url[:60], method, extractor, len(text), elapsed)
-        return [self._make_item(title, text, method, extractor, elapsed, soup, quality)]
+        return [self._make_item(title, text, method, extractor, elapsed, soup, quality,
+                                full_chars=full_chars)]
 
     # ---------- 抓取 ----------
 
@@ -165,6 +215,9 @@ class GenericUrlCollector(BaseCollector):
             # 记下状态码：404/410 这类「页面本来就不存在」不该反复重试或渲染
             if e.response is not None:
                 self._http_error = e.response.status_code
+                if self._http_error == 429:
+                    self._retry_after = _parse_retry_after(
+                        getattr(e.response, "headers", None))
             return "", 0
         except requests.RequestException as e:
             logger.warning("静态抓取失败（%s）：%s", type(e).__name__, e)
@@ -261,6 +314,12 @@ class GenericUrlCollector(BaseCollector):
 
     # ---------- 辅助 ----------
 
+    def _backoff_seconds(self, attempt: int) -> float:
+        """429 退避时长：优先听 Retry-After，否则指数退避，均受上限约束。"""
+        if self._retry_after is not None:
+            return self._retry_after
+        return min(RETRY_429_BASE * (2 ** attempt), RETRY_429_CAP)
+
     def _error_item(self, reason: str) -> NewsItem:
         """失败产物：一条 type=error 的 Item，把原因带给上层。
 
@@ -275,7 +334,8 @@ class GenericUrlCollector(BaseCollector):
 
     def _make_item(self, title: str, text: str, method: str,
                    extractor: str, elapsed: float,
-                   soup: BeautifulSoup, quality: str = "good") -> NewsItem:
+                   soup: BeautifulSoup, quality: str = "good",
+                   full_chars: int | None = None) -> NewsItem:
         base = self.url
         raw = {
             "url": self.url,
@@ -287,6 +347,10 @@ class GenericUrlCollector(BaseCollector):
             # good=内容充实；thin=可能只抓到页面壳（JS 站且渲染不可用）
             "quality": quality,
         }
+        # 截断标记：调用方需要知道拿到的是全文还是前 N 字
+        if full_chars is not None and full_chars > len(text):
+            raw["truncated"] = True
+            raw["full_chars"] = full_chars
         if self.include_links:
             raw["links"] = self._links(soup, base)
         if self.include_images:
