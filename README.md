@@ -136,6 +136,22 @@ Restart. Done — no platform code changes.
 
 ---
 
+## Browser extension
+
+The repository also ships a Chrome extension, `extension/` — a companion for
+X.com, not part of the HTTP service.
+
+Like a post on X.com and its images download themselves, one at a time, in the
+background. No account, no server, nothing leaves the machine.
+
+→ **[extension/README.md](extension/README.md)** for install and usage.
+
+```bash
+cd extension && npm install && npm run build   # then load .output/chrome-mv3
+```
+
+---
+
 ## Limitations
 
 | Limitation | Why |
