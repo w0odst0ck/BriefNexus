@@ -10,7 +10,7 @@ from urllib.parse import urljoin
 from briefnexus.core.base import CST, BaseCollector, NewsItem
 from briefnexus.core.registry import register
 
-logger = logging.getLogger("intel.cninfo")
+logger = logging.getLogger("briefnexus.cninfo")
 
 CNINFO_QUERY = "http://www.cninfo.com.cn/new/hisAnnouncement/query"
 CNINFO_HOME = "http://www.cninfo.com.cn/new/disclosure"

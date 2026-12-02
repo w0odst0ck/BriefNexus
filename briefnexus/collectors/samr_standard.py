@@ -1,5 +1,5 @@
 """
-SAMR 标准采集适配器 — 将 standards/ 引擎的 SAMR 采集包装为平台采集器(D10)
+SAMR 标准采集适配器 — 将 standards/ 引擎的 SAMR 采集包装为平台采集器
 
 source=samr 走平台统一 API:POST /v1/collect {"source": "samr", "params": {...}}
 复用 standards/crawler/platforms/samr.py 的 SamrCollector(只 import,不改动),

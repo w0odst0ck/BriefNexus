@@ -21,7 +21,7 @@ from dataclasses import dataclass
 
 import requests
 
-logger = logging.getLogger("intel.render")
+logger = logging.getLogger("briefnexus.render")
 
 # 默认渲染子进程解释器: playwright 独立 venv(可用 BN_RENDER_PYTHON 覆盖)
 # 未设置时用当前解释器 —— 若本环境装了 playwright 即可直接工作

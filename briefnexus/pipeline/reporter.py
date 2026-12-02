@@ -6,7 +6,7 @@ from datetime import datetime
 
 from briefnexus.core.base import CST, NewsItem
 
-logger = logging.getLogger("intel.reporter")
+logger = logging.getLogger("briefnexus.reporter")
 
 SECTORS = [
     ("行业大势", "expo", "\U0001f310"),

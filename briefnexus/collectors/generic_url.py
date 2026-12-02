@@ -28,7 +28,7 @@ from bs4 import BeautifulSoup
 
 from briefnexus.core.base import BaseCollector, NewsItem
 
-logger = logging.getLogger("intel.generic_url")
+logger = logging.getLogger("briefnexus.generic_url")
 
 # 正文足够的判定阈值（字符数）——低于此值触发降级
 MIN_STATIC_CHARS = 500

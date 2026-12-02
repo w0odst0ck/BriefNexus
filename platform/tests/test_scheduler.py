@@ -398,10 +398,10 @@ def test_per_source_lock_serializes(sched_env):
     assert fake_collectors.LockProbeCollector._max_active == 1
 
 
-# ---------- D16/D18/D19: 源即参数(collector_spec)----------
+# ---------- D16/D18/源即参数(collector_spec)----------
 
 def test_inline_code_traceback_captured(sched_env):
-    """D18: 内联代码 crawl 抛异常 → failed + traceback 列含完整堆栈"""
+    """内联代码 crawl 抛异常 → failed + traceback 列含完整堆栈"""
     import json as _json
     code = "def crawl(sess):\n    raise ValueError('内联爆炸')\n"
     task_id = store.create_task("inline_bad",
@@ -429,7 +429,7 @@ def test_inline_function_collector_via_scheduler(sched_env):
 
 
 def test_inline_code_cache_reused(monkeypatch):
-    """D19: 同 code 两次任务 → AST 检查仅一次;collector_cache 记录 hash;内存缓存复用"""
+    """同 code 两次任务 → AST 检查仅一次;collector_cache 记录 hash;内存缓存复用"""
     import hashlib
     import json as _json
     from platform import config as pconfig
@@ -469,7 +469,7 @@ def test_to_platform_item_dict_and_newitem():
     """dict 形式(内联 crawl 契约)与 NewsItem 形式统一转换"""
     import json as _json
 
-    from intel.core.base import NewsItem
+    from briefnexus.core.base import NewsItem
     # dict: 标准字段直取,自定义字段进 raw_data,date_str 可来自 date
     row = to_platform_item(
         {"title": "T", "url": "https://e/1", "summary": "S", "custom": 123, "date": "2026-08-01"},

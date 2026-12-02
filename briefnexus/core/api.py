@@ -24,7 +24,7 @@ import requests
 
 from briefnexus.core.base import CST, BaseCollector, NewsItem
 
-logger = logging.getLogger("intel.api")
+logger = logging.getLogger("briefnexus.api")
 
 DEFAULT_LIMIT = 40
 DEFAULT_TIMEOUT = 30.0

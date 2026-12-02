@@ -13,7 +13,7 @@ import logging
 import os
 from datetime import datetime, timedelta, timezone
 
-logger = logging.getLogger("intel.dedup")
+logger = logging.getLogger("briefnexus.dedup")
 
 CST = timezone(timedelta(hours=8))
 MAX_DAYS = 30  # 保留 30 天去重历史

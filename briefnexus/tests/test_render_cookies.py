@@ -22,8 +22,9 @@ import unittest
 from unittest import mock
 
 import requests
-from intel.core import render_worker
-from intel.core.render import (
+
+from briefnexus.core import render_worker
+from briefnexus.core.render import (
     RenderAwareSession,
     RenderedResponse,
     RenderExecutor,
@@ -148,7 +149,7 @@ class RenderExecutorCookiesTest(unittest.TestCase):
         """R1: cookies=None → cmd 无 --cookies-stdin, input 为 None(等价未传)"""
         proc = _Proc(stdout=_ok_stdout())
         ex = RenderExecutor(python="/v/bin/python", worker="/w/render_worker.py")
-        with mock.patch("intel.core.render.subprocess.run", return_value=proc) as m_run:
+        with mock.patch("briefnexus.core.render.subprocess.run", return_value=proc) as m_run:
             result = ex.render("https://example.com")
 
         self.assertTrue(result.ok)
@@ -164,7 +165,7 @@ class RenderExecutorCookiesTest(unittest.TestCase):
                     "domain": "www.zhipin.com", "path": "/"}]
         proc = _Proc(stdout=_ok_stdout())
         ex = RenderExecutor()
-        with mock.patch("intel.core.render.subprocess.run", return_value=proc) as m_run:
+        with mock.patch("briefnexus.core.render.subprocess.run", return_value=proc) as m_run:
             ex.render("https://example.com", cookies=cookies)
 
         cmd = m_run.call_args.args[0]
@@ -180,7 +181,7 @@ class RenderExecutorCookiesTest(unittest.TestCase):
         """R3: cookies=[] → 视同无 cookie(无标志、input 为 None)"""
         proc = _Proc(stdout=_ok_stdout())
         ex = RenderExecutor()
-        with mock.patch("intel.core.render.subprocess.run", return_value=proc) as m_run:
+        with mock.patch("briefnexus.core.render.subprocess.run", return_value=proc) as m_run:
             ex.render("https://example.com", cookies=[])
 
         cmd = m_run.call_args.args[0]

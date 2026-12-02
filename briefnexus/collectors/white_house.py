@@ -10,7 +10,7 @@ from bs4 import BeautifulSoup
 from briefnexus.core.base import BaseCollector, NewsItem
 from briefnexus.core.registry import register
 
-logger = logging.getLogger("intel.whitehouse")
+logger = logging.getLogger("briefnexus.whitehouse")
 
 WH_BASE = "https://www.whitehouse.gov"
 WH_URL = f"{WH_BASE}/briefing-room/"

@@ -16,9 +16,10 @@ from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 import requests
-from intel.collectors.arxiv_perception import ArxivPerceptionCollector
-from intel.core.api import APICollector
-from intel.core.base import CST
+
+from briefnexus.collectors.arxiv_perception import ArxivPerceptionCollector
+from briefnexus.core.api import APICollector
+from briefnexus.core.base import CST
 
 # ---------- helpers ----------
 
@@ -165,7 +166,7 @@ class ApiCollectorBasicsTest(unittest.TestCase):
         """T5: items_path 缺键 → [] 且 warning"""
         c = self._c(items_path="data.missing")
         sess = FakeSession(responses=[FakeResponse(payload={"data": {}})])
-        with self.assertLogs("intel.api", level="WARNING") as cm:
+        with self.assertLogs("briefnexus.api", level="WARNING") as cm:
             items = c.crawl(sess)
         self.assertEqual(items, [])
         self.assertTrue(any("缺失" in m for m in cm.output))

@@ -8,8 +8,8 @@
                 + collectors_extra_dirs(外部采集器目录, 可选)
 - config.d 片段: 主配置文件同目录下 config.d/*.yaml 启动时与主配置**深合并**
   (sources 合并/覆盖, server/storage 以主配置为准)
-- 采集器动态 import: module 字段形如 "intel.collectors.white_house:WhiteHouseCollector",
-  通过 importlib.import_module + getattr 解析为类,不依赖 intel 注册表(保留注册表兼容)。
+- 采集器动态 import: module 字段形如 "briefnexus.collectors.white_house:WhiteHouseCollector",
+  通过 importlib.import_module + getattr 解析为类,不依赖 briefnexus 注册表(保留注册表兼容)。
 - 外部采集器: 扫描 collectors_extra_dirs 下 *.py,以 "_platform_ext_" 前缀唯一模块名
   动态导入(避免与平台/标准库模块名冲突),外部模块可 import 同目录兄弟文件。
 """
@@ -32,7 +32,7 @@ CONFIG_D_DIRNAME = "config.d"
 # 外部采集器模块名前缀(防污染: 与平台/标准库模块隔离)
 EXT_MODULE_PREFIX = "_platform_ext_"
 
-# ---------- 代码内联(D16/D20 安全) ----------
+# ---------- 代码内联(D16/安全) ----------
 # 内联代码禁导入的模块(黑名单): 涉及文件/进程/网络/序列化等危险能力。
 BLOCKED_IMPORTS = frozenset({
     "os", "subprocess", "socket", "shutil", "sys", "pathlib",
@@ -54,7 +54,7 @@ def is_inline_code_enabled() -> bool:
 def check_inline_code_ast(code: str) -> str | None:
     """内联代码 AST 安全检查(exec 前): 命中禁止操作返回名称,通过返回 None。
 
-    检查项(D20):
+    检查项:
       - Import/ImportFrom 黑名单模块(取顶级包名,如 "os.path" 命中 "os")
       - Call 直接调用 eval/exec/compile/open/__import__(含属性形式 obj.eval)
       - 别名绑定跟踪: `x = open` 后 `x(...)` 同样拦截
@@ -279,10 +279,10 @@ def resolve_collector_class(module_path: str):
     """动态 import 采集器类
 
     Args:
-        module_path: "intel.collectors.white_house:WhiteHouseCollector"
+        module_path: "briefnexus.collectors.white_house:WhiteHouseCollector"
 
     Returns:
-        采集器类(继承 intel.core.base.BaseCollector)
+        采集器类(继承 briefnexus.core.base.BaseCollector)
     """
     if not module_path or ":" not in module_path:
         raise ValueError(f"module 字段格式应为 'module:ClassName', 实际为: {module_path!r}")

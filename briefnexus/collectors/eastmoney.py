@@ -8,7 +8,7 @@ from datetime import datetime
 from briefnexus.core.base import CST, BaseCollector, NewsItem
 from briefnexus.core.registry import register
 
-logger = logging.getLogger("intel.eastmoney")
+logger = logging.getLogger("briefnexus.eastmoney")
 
 # 东方财富要闻列表（服务端渲染，无需 API）
 EASTMONEY_FINANCE = "https://finance.eastmoney.com/a/czqyw.html"

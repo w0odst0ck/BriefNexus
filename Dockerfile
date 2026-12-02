@@ -13,16 +13,18 @@ WORKDIR /app
 
 # 依赖先装（利用层缓存：源码改动不重装依赖）
 COPY platform/requirements.txt requirements-platform.txt
-COPY intel/requirements.txt requirements-intel.txt
+COPY briefnexus/requirements.txt requirements-briefnexus.txt
 RUN pip install --upgrade pip \
- && pip install -r requirements-platform.txt -r requirements-intel.txt \
+ && pip install -r requirements-platform.txt -r requirements-briefnexus.txt \
  # 正文抽取（v1/url 核心能力），不在 requirements 里是因为体积大且可选
  && pip install "trafilatura>=2.0" "readabilipy>=0.3"
 
-# 源码
-COPY intel/ ./intel/
+# 源码 + 把 briefnexus 装成包（platform 通过 import briefnexus 取能力）
+COPY briefnexus/ ./briefnexus/
 COPY platform/ ./platform/
+COPY pyproject.toml ./
 COPY scripts/ ./scripts/
+RUN pip install --no-deps -e .
 
 # 非 root 运行
 RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app

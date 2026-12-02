@@ -12,11 +12,9 @@ standards/standards_config.ini
 standards/downloads/
 standards/output/
 
-# Intel output (regenerated)
-intel/output/
-
-# Intel data (boss 采集产物, regenerated)
-intel/data/
+# 生成物（可再生）
+briefnexus/output/
+briefnexus/data/
 
 # Editor
 *.swp
@@ -41,3 +39,11 @@ plan/
 *.db
 executor/
 .flow/
+
+# ============ 维护者私有（不进公开仓）============
+# 运维巡检脚本：含本机绝对路径、飞书告警地址，只在我这台机器上跑
+scripts/healthcheck.sh
+# 一次性数据迁移脚本：跑的是一次性历史数据修补，不是产品能力
+scripts/migrate_db.py
+# 打包生成物
+briefnexus.egg-info/

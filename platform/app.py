@@ -5,7 +5,7 @@ FastAPI 入口 — BriefNexus 通用采集平台 HTTP API
   uvicorn platform.app:app          # 默认 host/port 来自 platform_config.yaml
   python -m platform.app
 
-接口(严格按选型书 3.1;D14 起路由加 /v1 前缀,旧无前缀路径保留兼容,同 handler 并存):
+接口(严格按选型书 3.1;路由加 /v1 前缀,旧无前缀路径保留兼容,同 handler 并存):
   POST   /v1/collect            提交异步任务 → 201 {task_id}(旧路径 /collect 兼容)
   POST   /v1/collect/sync       同步执行小任务(<30s)
   GET    /v1/tasks/{id}         任务状态(不含 items)
@@ -28,7 +28,7 @@ from contextlib import asynccontextmanager
 # 兼容 `python platform/app.py` 直接运行: 将项目根加入 sys.path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-# 与 intel CLI 保持环境变量兼容(采集器 import 时可能需要 .env)
+# 与 briefnexus CLI 保持环境变量兼容(采集器 import 时可能需要 .env)
 from scripts._dotenv import load_project_env
 
 load_project_env()
@@ -49,7 +49,7 @@ URL_FETCH_TIMEOUT_S = 90  # /v1/url 上限（渲染降级可能跑 60s+）
 
 
 class CollectorSpec(BaseModel):
-    """随请求传入的源本体(D16): module 引用 或 code 内联,二选一"""
+    """随请求传入的源本体: module 引用 或 code 内联,二选一"""
     module: str | None = None   # "module.path:ClassName" 模块引用
     code: str | None = Field(None, max_length=65536)  # 内联源码上限 64KB(防 DB/内存滥用)
 
@@ -121,7 +121,7 @@ def _render_available() -> bool:
     只看解释器存在是不够的：playwright 包缺失时渲染照样失败。
     """
     try:
-        from intel.core.render import _default_render_python
+        from briefnexus.core.render import _default_render_python
         py = _default_render_python()
     except Exception:
         return False
@@ -158,7 +158,7 @@ def item_to_api(row: dict) -> dict:
 def task_to_api(task: dict) -> dict:
     """tasks 行 → API 响应(不含 items;archived=1 表示已归档,结果已被清理)
 
-    D18: traceback/collector_log 非空时才透出(避免污染无失败任务的响应形状)。
+    traceback/collector_log 非空时才透出(避免污染无失败任务的响应形状)。
     """
     body = {
         "task_id": task["id"],
@@ -220,13 +220,13 @@ def create_app(cfg: dict | None = None, scheduler_opts: dict | None = None) -> F
     app = FastAPI(title="BriefNexus 通用采集平台", version="0.1.0", lifespan=_lifespan)
     app.state.scheduler = sched
 
-    # 路由统一挂到 router: 每个端点同时注册 /v1/* 与旧无前缀路径(D14 兼容,同 handler 并存)
+    # 路由统一挂到 router: 每个端点同时注册 /v1/* 与旧无前缀路径(同 handler 并存)
     router = APIRouter()
 
     def _submit_task(req: CollectRequest) -> str:
         """校验 source/collector + params → 创建 pending 任务,返回 task_id
 
-        D16 校验链:
+        校验链:
           - collector 有值 → module/code 二选一(都空/都填 422);
             code 需 ALLOW_INLINE_CODE=true 且通过 AST 安全检查(exec 前)
           - source 有值 → 查配置(命中则用,查不到 422「源未注册」)
@@ -352,7 +352,7 @@ def create_app(cfg: dict | None = None, scheduler_opts: dict | None = None) -> F
 
         req = CollectRequest(
             collector=CollectorSpec(
-                module="intel.collectors.generic_url:GenericUrlCollector"),
+                module="briefnexus.collectors.generic_url:GenericUrlCollector"),
             params=params,
         )
         task_id = _submit_task(req)
@@ -530,7 +530,7 @@ def create_app(cfg: dict | None = None, scheduler_opts: dict | None = None) -> F
     @router.get("/sources")
     @router.get("/v1/sources")
     def list_sources():
-        """列出启用源(D21 动态发现): 配置挂载源(静态)+ 最近 30 天活跃的动态源
+        """列出启用源(动态发现): 配置挂载源(静态)+ 最近 30 天活跃的动态源
 
         动态源从 tasks 聚合 last_used/success_count(collector_spec 非空的任务);
         平台内置 8 源已退役(sources: {}),本端点不再返回内置源。
@@ -581,7 +581,7 @@ def create_app(cfg: dict | None = None, scheduler_opts: dict | None = None) -> F
     @router.get("/template")
     @router.get("/v1/template")
     def get_template(lang: str = "python"):
-        """采集器骨架模板(D21): 纯静态文本返回,无逻辑"""
+        """采集器骨架模板: 纯静态文本返回,无逻辑"""
         if lang != "python":
             raise HTTPException(status_code=422, detail=f"不支持的模板语言: {lang}")
         tpl_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),

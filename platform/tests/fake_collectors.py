@@ -3,7 +3,7 @@ import threading
 import time
 
 import requests
-from intel.core.base import BaseCollector, NewsItem
+from briefnexus.core.base import BaseCollector, NewsItem
 
 
 class OkCollector(BaseCollector):
@@ -112,7 +112,7 @@ class LockProbeCollector(BaseCollector):
 
 
 class ModuleExtCollector(BaseCollector):
-    """随请求 collector.module 引用提交的采集器(D16):
+    """随请求 collector.module 引用提交的采集器:
 
     不入配置(非内置源),source_name 唯一 → /sources 动态发现可见。
     """

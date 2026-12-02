@@ -49,6 +49,11 @@ __all__ = [
 ]
 
 
+# 导入所有内置采集器，触发模块级 @register（CLI / registry 依赖这个副作用）。
+# 放在 __getattr__ 之后：包根 import 时必然执行，保证 get_collector_classes() 有内容。
+from briefnexus import collectors as _collectors  # noqa: F401
+
+
 def __getattr__(name: str):
     """惰性导出：避免 import briefnexus 时就拉起 requests/render 等重依赖。"""
     if name == "APICollector":

@@ -278,7 +278,7 @@ def test_collect_sync_failed_source(client):
     assert body["items_count"] == 0
 
 
-# ---------- /v1 版本化路由(D14) ----------
+# ---------- /v1 版本化路由 ----------
 
 def test_v1_healthz(client):
     r = client.get("/v1/healthz")
@@ -330,7 +330,7 @@ def test_v1_sources_list(client):
 
 
 def test_legacy_paths_compat(client):
-    """D14 旧无前缀路径保持可用(同 handler 并存,不跳转)"""
+    """旧无前缀路径保持可用(同 handler 并存,不跳转)"""
     assert client.get("/healthz").status_code == 200
     assert client.get("/sources").status_code == 200
     r = client.post("/collect", json={"source": "ok"})
@@ -344,7 +344,7 @@ def test_legacy_paths_compat(client):
     assert client.get(f"/tasks/{task_id}/items").status_code == 200
 
 
-# ---------- D16: 源即参数(source 可选 / collector module / code 内联)----------
+# ---------- 源即参数(source 可选 / collector module / code 内联)----------
 
 def test_collect_no_source_no_collector_422(client):
     """source 与 collector 都空 → 422"""
@@ -421,7 +421,7 @@ def test_inline_code_function_ok(client, monkeypatch):
 def test_inline_code_class_ok(client, monkeypatch):
     """类式内联 class Collector(BaseCollector) → 201 + done"""
     monkeypatch.setenv("ALLOW_INLINE_CODE", "true")
-    code = ("from intel.core.base import BaseCollector, NewsItem\n"
+    code = ("from briefnexus.core.base import BaseCollector, NewsItem\n"
             "class Collector(BaseCollector):\n"
             "    source_name = 'inline_cls'\n"
             "    def crawl(self, sess):\n"
@@ -440,7 +440,7 @@ def test_inline_code_class_ok(client, monkeypatch):
 def test_inline_class_param_schema(client, monkeypatch):
     """类式内联声明 PARAM_SCHEMA → 提交阶段校验生效"""
     monkeypatch.setenv("ALLOW_INLINE_CODE", "true")
-    code = ("from intel.core.base import BaseCollector, NewsItem\n"
+    code = ("from briefnexus.core.base import BaseCollector, NewsItem\n"
             "class Collector(BaseCollector):\n"
             "    source_name = 'inline_schema'\n"
             "    PARAM_SCHEMA = {'max_age': {'type': 'int', 'min': 1, 'max': 90}}\n"
@@ -463,7 +463,7 @@ def test_inline_code_no_collector_422(client, monkeypatch):
     assert "Collector" in r.json()["detail"] and "crawl" in r.json()["detail"]
 
 
-# ---------- D20: 内联代码安全拦截 ----------
+# ---------- 内联代码安全拦截 ----------
 
 def test_inline_code_blocked_import_os(client, monkeypatch):
     monkeypatch.setenv("ALLOW_INLINE_CODE", "true")
@@ -480,7 +480,7 @@ def test_inline_code_blocked_eval(client, monkeypatch):
     assert r.json()["detail"] == "collector.code 含禁止操作: eval"
 
 
-# ---------- D18: traceback / collector_log 透出 ----------
+# ---------- traceback / collector_log 透出 ----------
 
 def test_inline_code_failure_traceback(client, monkeypatch):
     """内联代码抛异常 → 任务 failed + traceback 字段含完整堆栈"""
@@ -508,7 +508,7 @@ def test_inline_stderr_captured(client, monkeypatch):
     assert "来自采集器的 stderr 输出" in task["collector_log"]
 
 
-# ---------- D21: /v1/template 与 /sources 动态发现 ----------
+# ---------- /v1/template 与 /sources 动态发现 ----------
 
 def test_template_python(client):
     r = client.get("/v1/template")
@@ -527,7 +527,7 @@ def test_template_unsupported_lang(client):
 
 
 def test_sources_dynamic_discovery(client, monkeypatch):
-    """D21: /sources 聚合静态配置源 + 最近 30 天动态源(module 引用 / code 内联)"""
+    """/sources 聚合静态配置源 + 最近 30 天动态源(module 引用 / code 内联)"""
     monkeypatch.setenv("ALLOW_INLINE_CODE", "true")
     # 静态源提交过任务 → last_used/success_count 补全
     r0 = client.post("/v1/collect", json={"source": "ok"})

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 CST = timezone(timedelta(hours=8))
-logger = logging.getLogger("intel.collector")
+logger = logging.getLogger("briefnexus.collector")
 
 
 @dataclass

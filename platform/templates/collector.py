@@ -1,4 +1,4 @@
-# BriefNexus 采集器骨架模板(D21) — 供 POST /v1/collect 的 collector.code 内联使用
+# BriefNexus 采集器骨架模板 — 供 POST /v1/collect 的 collector.code 内联使用
 #
 # ⚠️ 实验性功能: 代码内联(collector.code)仅限受信本机调用方,默认关闭
 #   (ALLOW_INLINE_CODE=true 才启用)。生产/对外请使用 collector.module 引用
@@ -12,12 +12,12 @@
 #
 # 内联代码可用命名空间(已注入):
 #   - 常用模块: requests / bs4 / json / re / time / datetime / logging
-#   - intel 基类: BaseCollector / NewsItem(intel.core.base)
+#   - briefnexus 基类: BaseCollector / NewsItem(briefnexus.core.base)
 #   - stderr_write(msg): 向 stderr 写日志(平台捕获进任务的 collector_log 字段)
 #   - Python 内置 __builtins__(open/eval/exec/compile/__import__ 被 AST 安全检查拦截)
 # 禁止导入 os/subprocess/socket/shutil/sys/pathlib/ctypes/pickle/multiprocessing/threading。
 
-from intel.core.base import BaseCollector, NewsItem  # 命名空间已注入,也可显式导入
+from briefnexus.core.base import BaseCollector, NewsItem  # 命名空间已注入,也可显式导入
 
 
 # ============ 方案 A: 类式 ============

@@ -16,7 +16,7 @@ import logging
 
 _COLLECTORS = {}
 
-logger = logging.getLogger("intel.registry")
+logger = logging.getLogger("briefnexus.registry")
 
 
 def register(name: str | None = None):

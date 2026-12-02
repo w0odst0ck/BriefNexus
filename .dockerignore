@@ -7,8 +7,8 @@ __pycache__/
 *.egg-info/
 
 # 数据与产物
-intel/output/
-intel/data/
+briefnexus/output/
+briefnexus/data/
 data/
 executor/
 scripts/__pycache__/

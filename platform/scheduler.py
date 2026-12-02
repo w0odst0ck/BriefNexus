@@ -35,7 +35,7 @@ heartbeat = 0.0
 RETRY_DELAYS = (5, 10, 20)
 MAX_RETRIES = len(RETRY_DELAYS)  # 3 次自动重试
 
-# 采集会话 UA 轮换(与 intel/cli.py 同风格)
+# 采集会话 UA 轮换(与 briefnexus/cli.py 同风格)
 UA = [
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/128.0.0.0 Safari/537.36",
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/128.0.0.0 Safari/537.36",
@@ -77,7 +77,7 @@ def classify_error(exc: Exception) -> str:
 
 
 def to_platform_item(item, source_name: str) -> dict:
-    """intel NewsItem / dict → 平台落库 dict(NewsItem 泛化透传)
+    """briefnexus NewsItem / dict → 平台落库 dict(NewsItem 泛化透传)
 
     - 标准字段直取; date_str 取 NewsItem.date(YYYY-MM-DD) 或 dict 的 date_str/date
     - type 默认 'news'; 采集器若自带 type/raw_data 则透传
@@ -151,7 +151,7 @@ def _item_to_callback(row: dict) -> dict:
     }
 
 
-# ---------- 内联代码执行(D16/D19/D20) ----------
+# ---------- 内联代码执行 ----------
 
 class InlineCodeBlocked(Exception):
     """内联代码命中 AST 安全检查禁止项"""
@@ -173,7 +173,7 @@ class _InlineFunctionCollector:
 class InlineCodeRuntime:
     """内联代码执行沙箱: AST 检查 → 受限命名空间 exec → 缓存复用。
 
-    缓存链(D19): 进程内内存 dict(hash → 命名空间)→ collector_cache 表
+    缓存链: 进程内内存 dict(hash → 命名空间)→ collector_cache 表
     (hash 已通过检查)→ 全新 AST 检查 + 编译。不持久化编译对象(pickle code
     对象复杂),内存缓存进程重启失效可接受。
     """
@@ -234,7 +234,7 @@ class InlineCodeRuntime:
                 code_obj = compile(code, "<collector>", "exec")
             except SyntaxError as e:
                 raise ValueError(f"collector.code 语法错误: {e.msg}") from e
-            # 受限命名空间 exec 是任务书 D16 明确的执行方式: 已通过 AST 安全检查
+            # 受限命名空间 exec 是明确的执行方式: 已通过 AST 安全检查
             # (黑名单导入/危险调用拦截)+ ALLOW_INLINE_CODE 开关,见 config.check_inline_code_ast。
             try:
                 exec(code_obj, ns)  # noqa: S102
@@ -249,9 +249,9 @@ class InlineCodeRuntime:
 
     @staticmethod
     def _build_namespace() -> dict:
-        """受限命名空间: 剥离危险 builtins,注入常用模块 + intel 基类 + stderr 写入
+        """受限命名空间: 剥离危险 builtins,注入常用模块 + briefnexus 基类 + stderr 写入
 
-        安全(D20 增强): 不直接暴露 __builtins__ 全量——剥离 eval/exec/compile/open/
+        安全(增强): 不直接暴露 __builtins__ 全量——剥离 eval/exec/compile/open/
         __import__/input 等逃逸向量,防 getattr(__builtins__, '__import__')('os') 绕过。
         """
         # 基于真实 builtins 构造受限副本(保留常用,剥离危险)
@@ -261,7 +261,7 @@ class InlineCodeRuntime:
                      "breakpoint", "memoryview", "staticmethod", "classmethod"):
             safe_builtins.pop(name, None)
         # 受限 __import__: 只允许白名单模块(与 INLINE_MODULES 对齐),其余拒绝
-        _allowed = set(InlineCodeRuntime.INLINE_MODULES) | {"intel"}
+        _allowed = set(InlineCodeRuntime.INLINE_MODULES) | {"briefnexus"}
 
         def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
             top = name.split(".", 1)[0]
@@ -286,10 +286,10 @@ class InlineCodeRuntime:
             except Exception:  # noqa: S110 — 可选依赖缺失/损坏静默跳过,不阻塞采集
                 pass  # 缺依赖/依赖损坏不阻塞(如 bs4 未安装)
         try:
-            from intel.core.base import BaseCollector, NewsItem
+            from briefnexus.core.base import BaseCollector, NewsItem
             ns.update({"BaseCollector": BaseCollector, "NewsItem": NewsItem})
         except ImportError:
-            pass  # intel 不可用时类式写法将无法定义,由 resolve 阶段报错
+            pass  # briefnexus 不可用时类式写法将无法定义,由 resolve 阶段报错
         return ns
 
 
@@ -298,7 +298,7 @@ _inline_runtime = InlineCodeRuntime()
 
 
 def resolve_inline_collector(code: str):
-    """解析内联代码中的采集器(D16/D21): 返回 (collector_cls_or_callable, source_name)
+    """解析内联代码中的采集器: 返回 (collector_cls_or_callable, source_name)
 
     - 契约: 先看 class Collector(BaseCollector),再看 def crawl(sess) -> list[dict]
     - 都没有 → ValueError(调用方转 422)
@@ -519,7 +519,7 @@ class Scheduler:
             return None
 
         items = []
-        # D18: 捕获采集器 stderr 输出(collector_log),异常时一并入库
+        # 捕获采集器 stderr 输出(collector_log),异常时一并入库
         stderr_buf = io.StringIO()
         log = None
         try:
@@ -616,7 +616,7 @@ class Scheduler:
         crawl_fn = ns.get("crawl")
         if inspect.isclass(collector_cls):
             # 校验必须是 BaseCollector 子类(或提供 crawl 方法),避免任意类被当采集器实例化
-            from intel.core.base import BaseCollector
+            from briefnexus.core.base import BaseCollector
             if issubclass(collector_cls, BaseCollector) or callable(getattr(collector_cls, "crawl", None)):
                 return instantiate_class(collector_cls, params)
             raise ValueError("collector.code 的 class Collector 必须继承 BaseCollector 或实现 crawl()")
@@ -626,7 +626,7 @@ class Scheduler:
 
     def _fail(self, task_id: str, error: str, ignore_cancel: bool = False,
               traceback_text: str | None = None, collector_log: str | None = None):
-        """任务失败: 更新状态(含 D18 traceback/collector_log);未达重试上限则置回 pending 并安排退避
+        """任务失败: 更新状态(含 traceback/collector_log);未达重试上限则置回 pending 并安排退避
 
         ignore_cancel=True 用于超时场景(已设软中止标志但仍需走重试)。
         """

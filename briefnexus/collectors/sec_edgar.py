@@ -10,7 +10,7 @@ from datetime import datetime
 from briefnexus.core.base import BaseCollector, NewsItem
 from briefnexus.core.registry import register
 
-logger = logging.getLogger("intel.sec")
+logger = logging.getLogger("briefnexus.sec")
 
 SEC_ATOM = "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&CIK=&type=8-K&company=&dateb=&owner=include&start=0&count=40&output=atom"
 SEC_HEADERS = {

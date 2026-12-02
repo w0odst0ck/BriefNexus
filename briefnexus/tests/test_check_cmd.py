@@ -13,8 +13,8 @@ import unittest
 from datetime import datetime
 from unittest import mock
 
-from intel import cli
-from intel.core.base import CST, BaseCollector, NewsItem
+from briefnexus import cli
+from briefnexus.core.base import CST, BaseCollector, NewsItem
 
 
 class OkStub(BaseCollector):
@@ -51,8 +51,8 @@ def _stub_env(instances):
     """patch 注册表两个入口,让 cmd_check 只看到 stub 采集器(不碰真实注册表/网络)"""
     classes = {inst.source_name: type(inst) for inst in instances}
     return (
-        mock.patch("intel.cli.get_collector_classes", return_value=classes),
-        mock.patch("intel.cli.instantiate_collectors", return_value=instances),
+        mock.patch("briefnexus.cli.get_collector_classes", return_value=classes),
+        mock.patch("briefnexus.cli.instantiate_collectors", return_value=instances),
     )
 
 
@@ -157,7 +157,7 @@ class CheckCmdTest(unittest.TestCase):
     def test_interval_sleeps_between_sources(self):
         instances = [OkStub(), OkStub(), OkStub()]
         p_classes, p_inst = _stub_env(instances)
-        with p_classes, p_inst, mock.patch("intel.cli.time.sleep") as m_sleep:
+        with p_classes, p_inst, mock.patch("briefnexus.cli.time.sleep") as m_sleep:
             code, _ = _run_check(timeout=5, interval=0.4, output_dir=self.tmp)
 
         self.assertEqual(code, 0)

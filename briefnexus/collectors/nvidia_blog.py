@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from briefnexus.core.base import BaseCollector, NewsItem
 from briefnexus.core.registry import register
 
-logger = logging.getLogger("intel.nvidia")
+logger = logging.getLogger("briefnexus.nvidia")
 
 NVIDIA_RSS = "https://blogs.nvidia.com/feed/"
 

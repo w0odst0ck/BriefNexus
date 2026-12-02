@@ -17,7 +17,7 @@ from datetime import datetime
 from briefnexus.core.base import CST, BaseCollector, NewsItem
 from briefnexus.core.registry import register
 
-logger = logging.getLogger("intel.adas")
+logger = logging.getLogger("briefnexus.adas")
 
 # 通过 Google 搜索获取该杂志的最新文章
 SEARCH_URL = "https://www.google.com/search"

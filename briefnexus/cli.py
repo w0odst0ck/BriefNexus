@@ -3,13 +3,13 @@
 情报采集框架 — 统一入口
 
 用法:
-  python -m intel run                    # 采集 + 分类 + 默认 JSON 报告
-  python -m intel run --format md        # Markdown 简报
-  python -m intel run --llm              # LLM 增强
-  python -m intel run --max-age 14       # 采集近 14 天
-  python -m intel run --config path      # 指定配置
-  python -m intel list                   # 列出已注册采集器
-  python -m intel check [--domain d] [--timeout N] [--interval S] [--output path]
+  python -m briefnexus run                    # 采集 + 分类 + 默认 JSON 报告
+  python -m briefnexus run --format md        # Markdown 简报
+  python -m briefnexus run --llm              # LLM 增强
+  python -m briefnexus run --max-age 14       # 采集近 14 天
+  python -m briefnexus run --config path      # 指定配置
+  python -m briefnexus list                   # 列出已注册采集器
+  python -m briefnexus check [--domain d] [--timeout N] [--interval S] [--output path]
                                          # 健康巡检：实测各采集器可用性
 """
 import argparse
@@ -27,11 +27,11 @@ from scripts._dotenv import load_project_env
 
 load_project_env()
 
-from intel.core.base import CST
-from intel.core.dedup import DedupStore
-from intel.core.registry import get_collector_classes, instantiate_collectors
-from intel.pipeline.classifier import classify
-from intel.pipeline.reporter import build_report
+from briefnexus.core.base import CST
+from briefnexus.core.dedup import DedupStore
+from briefnexus.core.registry import get_collector_classes, instantiate_collectors
+from briefnexus.pipeline.classifier import classify
+from briefnexus.pipeline.reporter import build_report
 
 logger = logging.getLogger("intel")
 
@@ -73,7 +73,7 @@ def _sess(render: bool = False, render_timeout: float = 30.0):
     s.headers["Accept"] = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
     if render:
         # 延迟 import: 不渲染路径零开销, 且 render 模块不可用时不影响静态源
-        from intel.core.render import RenderAwareSession, RenderExecutor
+        from briefnexus.core.render import RenderAwareSession, RenderExecutor
         return RenderAwareSession(
             s, RenderExecutor(default_timeout=render_timeout), timeout=render_timeout
         )
@@ -101,8 +101,8 @@ def cmd_list(domains: str | None = None):
             names = sorted(domain_map[domain])
             print(f"  领域: {domain:15s} → {len(names)} 源 — {', '.join(names)}")
         print()
-        print("用法: python -m intel.cli run -d <领域>")
-        print("       python -m intel.cli list -d <领域>")
+        print("用法: python -m briefnexus.cli run -d <领域>")
+        print("       python -m briefnexus.cli list -d <领域>")
 
 
 def cmd_run(max_age: int = 7, fmt: str = "json", use_llm: bool = False,

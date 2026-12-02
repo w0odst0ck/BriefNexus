@@ -1,1 +1,1 @@
-# intel.core — 核心模块
+# briefnexus.core — 核心模块

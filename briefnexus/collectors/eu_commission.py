@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from briefnexus.core.base import BaseCollector, NewsItem
 from briefnexus.core.registry import register
 
-logger = logging.getLogger("intel.eu")
+logger = logging.getLogger("briefnexus.eu")
 
 EU_RSS = "https://ec.europa.eu/commission/presscorner/api/rss?type=IP"
 

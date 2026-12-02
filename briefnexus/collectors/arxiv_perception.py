@@ -19,7 +19,7 @@ from typing import ClassVar
 from briefnexus.core.api import APICollector
 from briefnexus.core.registry import register
 
-logger = logging.getLogger("intel.arxiv_perception")
+logger = logging.getLogger("briefnexus.arxiv_perception")
 
 ARXIV_API = "https://export.arxiv.org/api/query"
 

@@ -44,7 +44,7 @@ DUPLICATED = False
 # update_task 哨兵: 区分「不更新该字段」与「显式置 NULL/0/False」
 _UNSET = object()
 
-CST = timezone(timedelta(hours=8))  # 与 intel.core.base 同用东八区
+CST = timezone(timedelta(hours=8))  # 与 briefnexus.core.base 同用东八区
 
 
 class CapacityError(Exception):

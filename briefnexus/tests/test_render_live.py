@@ -10,7 +10,7 @@ import os
 import unittest
 from urllib.parse import quote
 
-from intel.core.render import RenderAwareSession, RenderExecutor
+from briefnexus.core.render import RenderAwareSession, RenderExecutor
 
 LIVE = bool(os.environ.get("BN_RENDER_LIVE"))
 
@@ -39,7 +39,8 @@ class RenderLiveTest(unittest.TestCase):
     def test_render_live_boss_end_to_end(self):
         """L3: boss_zhipin 渲染路径端到端 — 不崩溃, 返回列表(允许 0 条)"""
         import requests
-        from intel.collectors.boss_zhipin import BossZhipinCollector
+
+        from briefnexus.collectors.boss_zhipin import BossZhipinCollector
         sess = RenderAwareSession(requests.Session(), RenderExecutor())
         collector = BossZhipinCollector(max_age=7)
         items = collector.crawl(sess)
@@ -56,8 +57,9 @@ class RenderLiveTest(unittest.TestCase):
         from datetime import datetime
 
         import requests
-        from intel.collectors.boss_zhipin import BossZhipinCollector
-        from intel.core.base import CST
+
+        from briefnexus.collectors.boss_zhipin import BossZhipinCollector
+        from briefnexus.core.base import CST
 
         out = tempfile.mkdtemp(prefix="boss_live_")
         c = BossZhipinCollector(max_age=7, output_dir=out)

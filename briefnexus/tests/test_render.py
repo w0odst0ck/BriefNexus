@@ -17,9 +17,10 @@ import unittest
 from unittest import mock
 
 import requests
-from intel import cli
-from intel.core.base import BaseCollector, NewsItem
-from intel.core.render import (
+
+from briefnexus import cli
+from briefnexus.core.base import BaseCollector, NewsItem
+from briefnexus.core.render import (
     RenderAwareSession,
     RenderedResponse,
     RenderExecutor,
@@ -153,7 +154,7 @@ class RenderExecutorTest(unittest.TestCase):
         """T1: worker ok → RenderResult.ok/html, cmd 参数正确"""
         proc = _Proc(stdout=_ok_stdout(html="<html>hi</html>"))
         ex = RenderExecutor(python="/v/bin/python", worker="/w/render_worker.py")
-        with mock.patch("intel.core.render.subprocess.run", return_value=proc) as m_run:
+        with mock.patch("briefnexus.core.render.subprocess.run", return_value=proc) as m_run:
             result = ex.render("https://example.com")
 
         self.assertTrue(result.ok)
@@ -168,7 +169,7 @@ class RenderExecutorTest(unittest.TestCase):
     def test_render_executor_timeout_degrades(self):
         """T2: subprocess 超时 → ok=False, error 含"超时", 不抛异常"""
         ex = RenderExecutor()
-        with mock.patch("intel.core.render.subprocess.run",
+        with mock.patch("briefnexus.core.render.subprocess.run",
                         side_effect=subprocess.TimeoutExpired(cmd=["x"], timeout=1)):
             result = ex.render("https://example.com")
         self.assertFalse(result.ok)
@@ -178,7 +179,7 @@ class RenderExecutorTest(unittest.TestCase):
     def test_render_executor_browser_missing(self):
         """T3: venv python/worker 不存在(FileNotFoundError) → ok=False"""
         ex = RenderExecutor()
-        with mock.patch("intel.core.render.subprocess.run",
+        with mock.patch("briefnexus.core.render.subprocess.run",
                         side_effect=FileNotFoundError()):
             result = ex.render("https://example.com")
         self.assertFalse(result.ok)
@@ -189,7 +190,7 @@ class RenderExecutorTest(unittest.TestCase):
         proc = _Proc(stdout=json.dumps({"ok": False, "html": "", "final_url": "",
                                         "status_code": 0, "error": "chromium 未安装"}))
         ex = RenderExecutor()
-        with mock.patch("intel.core.render.subprocess.run", return_value=proc):
+        with mock.patch("briefnexus.core.render.subprocess.run", return_value=proc):
             result = ex.render("https://example.com")
         self.assertFalse(result.ok)
         self.assertEqual(result.error, "chromium 未安装")
@@ -198,7 +199,7 @@ class RenderExecutorTest(unittest.TestCase):
         """T5: worker stdout 非法 JSON → ok=False, 不抛异常"""
         proc = _Proc(stdout="not-json{{{")
         ex = RenderExecutor()
-        with mock.patch("intel.core.render.subprocess.run", return_value=proc):
+        with mock.patch("briefnexus.core.render.subprocess.run", return_value=proc):
             result = ex.render("https://example.com")
         self.assertFalse(result.ok)
         self.assertIn("非法 JSON", result.error)
@@ -207,7 +208,7 @@ class RenderExecutorTest(unittest.TestCase):
         """T6: ok=true 但 html 为空 → failed=True"""
         proc = _Proc(stdout=_ok_stdout(html=""))
         ex = RenderExecutor()
-        with mock.patch("intel.core.render.subprocess.run", return_value=proc):
+        with mock.patch("briefnexus.core.render.subprocess.run", return_value=proc):
             result = ex.render("https://example.com")
         self.assertTrue(result.ok)  # worker 声称成功
         self.assertTrue(result.failed)  # 但 html 为空视为失败
@@ -216,7 +217,7 @@ class RenderExecutorTest(unittest.TestCase):
         """T7: render(url, timeout=10) → cmd 含 --timeout 10, 外层超时 10+GRACE"""
         proc = _Proc(stdout=_ok_stdout())
         ex = RenderExecutor()
-        with mock.patch("intel.core.render.subprocess.run", return_value=proc) as m_run:
+        with mock.patch("briefnexus.core.render.subprocess.run", return_value=proc) as m_run:
             ex.render("https://example.com", timeout=10)
         cmd = m_run.call_args.args[0]
         self.assertEqual(cmd[-1], "10")
@@ -227,7 +228,7 @@ class RenderExecutorTest(unittest.TestCase):
         proc = _Proc(stdout=json.dumps({"error": "launch failed"}),
                      stderr="raw stderr", returncode=1)
         ex = RenderExecutor()
-        with mock.patch("intel.core.render.subprocess.run", return_value=proc):
+        with mock.patch("briefnexus.core.render.subprocess.run", return_value=proc):
             result = ex.render("https://example.com")
         self.assertFalse(result.ok)
         self.assertEqual(result.error, "launch failed")
@@ -337,12 +338,12 @@ class CliRenderFlagTest(unittest.TestCase):
     def _patch_run_env(self, instances, config):
         """cmd_run 公共 patch: 注册表 + _sess + 去重/分类/报告 + sleep"""
         return (
-            mock.patch("intel.cli.instantiate_collectors", return_value=instances),
-            mock.patch("intel.cli._sess", side_effect=_FakeSess),
-            mock.patch("intel.cli.DedupStore", return_value=_FakeDedup()),
-            mock.patch("intel.cli.classify"),
-            mock.patch("intel.cli.build_report", return_value="{}"),
-            mock.patch("intel.cli.time.sleep"),
+            mock.patch("briefnexus.cli.instantiate_collectors", return_value=instances),
+            mock.patch("briefnexus.cli._sess", side_effect=_FakeSess),
+            mock.patch("briefnexus.cli.DedupStore", return_value=_FakeDedup()),
+            mock.patch("briefnexus.cli.classify"),
+            mock.patch("briefnexus.cli.build_report", return_value="{}"),
+            mock.patch("briefnexus.cli.time.sleep"),
         )
 
     def test_cmd_run_render_source_gets_render_session(self):
@@ -351,7 +352,7 @@ class CliRenderFlagTest(unittest.TestCase):
         plain_c = _RecCollector("stub_plain")
         config = {"sources": {"stub_render": {"render": True}, "stub_plain": {}}}
         with contextlib.ExitStack() as stack:
-            stack.enter_context(mock.patch("intel.cli._load_config", return_value=config))
+            stack.enter_context(mock.patch("briefnexus.cli._load_config", return_value=config))
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
             for p in self._patch_run_env([render_c, plain_c], config):
                 stack.enter_context(p)
@@ -365,10 +366,10 @@ class CliRenderFlagTest(unittest.TestCase):
         render_c = _RecCollector("stub_render")
         classes = {"stub_render": type(render_c)}
         config = {"sources": {"stub_render": {"render": True}}}
-        with mock.patch("intel.cli._load_config", return_value=config), \
-             mock.patch("intel.cli.get_collector_classes", return_value=classes), \
-             mock.patch("intel.cli.instantiate_collectors", return_value=[render_c]), \
-             mock.patch("intel.cli._sess", side_effect=_FakeSess):
+        with mock.patch("briefnexus.cli._load_config", return_value=config), \
+             mock.patch("briefnexus.cli.get_collector_classes", return_value=classes), \
+             mock.patch("briefnexus.cli.instantiate_collectors", return_value=[render_c]), \
+             mock.patch("briefnexus.cli._sess", side_effect=_FakeSess):
             code, _ = _run_check(timeout=5, interval=0, output_dir=self.tmp)
 
         self.assertEqual(code, 0)
@@ -379,10 +380,10 @@ class CliRenderFlagTest(unittest.TestCase):
         c = _RecCollector("stub_ok")
         classes = {"stub_ok": type(c)}
         config = {"sources": {"stub_ok": {"enabled": True}}}
-        with mock.patch("intel.cli._load_config", return_value=config), \
-             mock.patch("intel.cli.get_collector_classes", return_value=classes), \
-             mock.patch("intel.cli.instantiate_collectors", return_value=[c]), \
-             mock.patch("intel.cli._sess", side_effect=_FakeSess):
+        with mock.patch("briefnexus.cli._load_config", return_value=config), \
+             mock.patch("briefnexus.cli.get_collector_classes", return_value=classes), \
+             mock.patch("briefnexus.cli.instantiate_collectors", return_value=[c]), \
+             mock.patch("briefnexus.cli._sess", side_effect=_FakeSess):
             code, _ = _run_check(timeout=5, interval=0, output_dir=self.tmp)
 
         self.assertEqual(code, 0)
@@ -393,10 +394,10 @@ class CliRenderFlagTest(unittest.TestCase):
         c = _RecCollector("stub_ok")
         classes = {"stub_ok": type(c)}
         config = {"sources": {"stub_ok": {"render": False}}}
-        with mock.patch("intel.cli._load_config", return_value=config), \
-             mock.patch("intel.cli.get_collector_classes", return_value=classes), \
-             mock.patch("intel.cli.instantiate_collectors", return_value=[c]), \
-             mock.patch("intel.cli._sess", side_effect=_FakeSess):
+        with mock.patch("briefnexus.cli._load_config", return_value=config), \
+             mock.patch("briefnexus.cli.get_collector_classes", return_value=classes), \
+             mock.patch("briefnexus.cli.instantiate_collectors", return_value=[c]), \
+             mock.patch("briefnexus.cli._sess", side_effect=_FakeSess):
             code, _ = _run_check(timeout=5, interval=0, output_dir=self.tmp)
 
         self.assertEqual(code, 0)
@@ -408,10 +409,10 @@ class CliRenderFlagTest(unittest.TestCase):
             c = _RecCollector("stub_ok")
             classes = {"stub_ok": type(c)}
             config = {"sources": {"stub_ok": {"render": bad}}}
-            with mock.patch("intel.cli._load_config", return_value=config), \
-                 mock.patch("intel.cli.get_collector_classes", return_value=classes), \
-                 mock.patch("intel.cli.instantiate_collectors", return_value=[c]), \
-                 mock.patch("intel.cli._sess", side_effect=_FakeSess):
+            with mock.patch("briefnexus.cli._load_config", return_value=config), \
+                 mock.patch("briefnexus.cli.get_collector_classes", return_value=classes), \
+                 mock.patch("briefnexus.cli.instantiate_collectors", return_value=[c]), \
+                 mock.patch("briefnexus.cli._sess", side_effect=_FakeSess):
                 code, _ = _run_check(timeout=5, interval=0, output_dir=self.tmp)
 
             self.assertEqual(code, 0, f"render={bad!r} 不应导致失败")
@@ -423,17 +424,17 @@ class CliRenderFlagTest(unittest.TestCase):
         ok_c = _RecCollector("stub_ok", n_items=2)
         config = {"sources": {"stub_boom": {"render": True}, "stub_ok": {}}}
         with contextlib.ExitStack() as stack:
-            stack.enter_context(mock.patch("intel.cli._load_config", return_value=config))
-            stack.enter_context(mock.patch("intel.cli.instantiate_collectors",
+            stack.enter_context(mock.patch("briefnexus.cli._load_config", return_value=config))
+            stack.enter_context(mock.patch("briefnexus.cli.instantiate_collectors",
                                            return_value=[boom, ok_c]))
-            stack.enter_context(mock.patch("intel.cli._sess", side_effect=_FakeSess))
-            stack.enter_context(mock.patch("intel.cli.DedupStore",
+            stack.enter_context(mock.patch("briefnexus.cli._sess", side_effect=_FakeSess))
+            stack.enter_context(mock.patch("briefnexus.cli.DedupStore",
                                            return_value=_FakeDedup()))
-            stack.enter_context(mock.patch("intel.cli.classify"))
+            stack.enter_context(mock.patch("briefnexus.cli.classify"))
             m_br = stack.enter_context(
-                mock.patch("intel.cli.build_report", return_value="{}")
+                mock.patch("briefnexus.cli.build_report", return_value="{}")
             )
-            stack.enter_context(mock.patch("intel.cli.time.sleep"))
+            stack.enter_context(mock.patch("briefnexus.cli.time.sleep"))
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
             cli.cmd_run(output_dir=self.tmp)
 

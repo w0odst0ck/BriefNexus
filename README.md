@@ -1,6 +1,6 @@
 # BriefNexus
 
-Turn any URL into structured data. Self-hosted HTTP collection service.
+Turn any URL into structured data. Self-hosted HTTP collection service + Python library.
 
 ```bash
 docker run -d -p 9000:9000 -e BN_HOST=0.0.0.0 --name briefnexus \
@@ -16,20 +16,24 @@ No clone, no build, no config, no API key.
 
 ## What it does
 
+Give it a URL, get back the title, body text, links, and images — with automatic fallback from static fetching to browser rendering when a page needs JavaScript.
+
 | Endpoint | Purpose |
 |---|---|
 | `POST /v1/url` | **Give a URL, get title + text + links + images** |
 | `GET /v1/quick?source=cninfo` | One-line fetch from a built-in source |
 | `POST /v1/collect` | Async task (for long jobs) |
 | `GET /v1/sources` | List available sources |
+| `GET /v1/capabilities` | Self-describing: sources, params, extractors, limits |
 
-## Response
+### Response
 
 ```json
 {
   "status": "ok",
   "title": "Article Title",
   "method": "static",
+  "extractor": "trafilatura",
   "quality": "good",
   "text": "Full article text...",
   "text_chars": 901,
@@ -40,7 +44,7 @@ No clone, no build, no config, no API key.
 
 `quality`: `good` = full content · `thin` = only page shell (JS site, no browser in container)
 
-## Built-in sources
+### Built-in sources
 
 - `url` — any URL
 - `cninfo` — 巨潮资讯 (China listed company announcements)
@@ -70,11 +74,86 @@ docker compose up -d
 ### Bare Python
 
 ```bash
-pip install -r platform/requirements.txt -r intel/requirements.txt
+pip install -e .
 python platform/run.py
 ```
 
 Requires Python 3.12+.
+
+---
+
+## Python library
+
+Same collection engine, usable in-process — no service required.
+
+```bash
+pip install -e .              # core
+pip install -e ".[extract]"   # + better text extraction
+pip install -e ".[render]"    # + browser rendering
+```
+
+### Fetch a page
+
+```python
+from briefnexus import fetch
+
+doc = fetch("https://example.com/article")
+
+if doc.ok:
+    print(doc.title)       # page title
+    print(len(doc.text))   # character count
+    print(doc.method)      # static | render
+    print(doc.extractor)   # trafilatura | readabilipy | bs4
+else:
+    print(doc.error)       # explicit failure reason, never silent
+```
+
+### Call the service
+
+```python
+from briefnexus import Client
+
+bn = Client("http://localhost:9000")
+
+print(bn.health())
+print(bn.capabilities())                    # what sources exist, what params they take
+
+page = bn.fetch("https://example.com")      # task polling handled for you
+for item in bn.search("cninfo", limit=10):
+    print(item.title, item.url, item.date)
+```
+
+### Write your own collector
+
+Declarative API collection — fill in a spec, no parsing code:
+
+```python
+from briefnexus import APICollector
+
+class MySource(APICollector):
+    source_name = "my_source"
+    display_name = "My Source"
+    API_SPEC = {
+        "url": "https://api.example.com/items",
+        "list_path": "data.items",
+        "fields": {"title": "name", "url": "link", "date": "published_at"},
+    }
+```
+
+Or take full control:
+
+```python
+from briefnexus import BaseCollector, NewsItem, register
+
+@register("my_source")
+class MySource(BaseCollector):
+    source_name = "my_source"
+    display_name = "My Source"
+
+    def crawl(self, sess) -> list[NewsItem]:
+        r = sess.get("https://example.com/feed")
+        return [NewsItem(title="...", url="...")]
+```
 
 ---
 
@@ -105,14 +184,32 @@ curl localhost:9000/v1/tasks/t_...          # status
 curl localhost:9000/v1/tasks/t_.../items    # results
 ```
 
+### `GET /v1/capabilities`
+
+Returns everything a client needs to self-configure:
+
+```json
+{
+  "version": "2.0",
+  "sources": [
+    {"name": "cninfo", "display": "巨潮资讯",
+     "param_schema": {"max_age": {"type": "int", "default": 7}},
+     "config": {"max_age": 7}}
+  ],
+  "extractors": [{"name": "trafilatura", "installed": true}],
+  "render": {"available": true},
+  "limits": {"storage": "memory", "ttl_seconds": 3600, "max_items": 500}
+}
+```
+
 ---
 
 ## Adding a source
 
-Drop a file in `intel/collectors/`:
+Drop a file in `briefnexus/collectors/`:
 
 ```python
-from intel.core.base import BaseCollector, NewsItem
+from briefnexus.core.base import BaseCollector, NewsItem
 
 class MyCollector(BaseCollector):
     source_name = "my_source"
@@ -128,7 +225,7 @@ Register in `platform/platform_config.yaml`:
 ```yaml
 sources:
   my_source:
-    module: intel.collectors.my_file:MyCollector
+    module: briefnexus.collectors.my_file:MyCollector
     enabled: true
 ```
 
@@ -149,10 +246,12 @@ Restart. Done — no platform code changes.
 ## Development
 
 ```bash
-python -m pytest platform/tests intel/tests -q    # run from outside repo root
+cd /tmp                                                      # see note below
+pytest /path/to/BriefNexus/briefnexus/tests -q
+pytest /path/to/BriefNexus/platform/tests -q
 ```
 
-Tests must run outside the repo: the local `platform/` package shadows Python's stdlib `platform` module.
+Tests must run outside the repo root: the local `platform/` package shadows Python's stdlib `platform` module.
 
 ---
 
