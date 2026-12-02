@@ -57,11 +57,6 @@ _GPU_INTEL_WIN = (
     "Google Inc. (Intel)",
     "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
 )
-_GPU_INTEL_MAC = (
-    "Google Inc. (Intel)",
-    "ANGLE (Intel, Intel(R) Iris(TM) Plus Graphics OpenGL Engine, OpenGL 4.1)",
-)
-_UNUSED_GPU_INTEL_MAC_PLACEHOLDER = _GPU_INTEL_MAC  # noqa: F841 - 保留供 mac 蓝图启用
 _GPU_APPLE = (
     "Google Inc. (Apple)",
     "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)",
@@ -481,10 +476,16 @@ STEALTH_JS = r"""
     };
     const originalGetExtension = proto.getExtension;
     if (originalGetExtension) {
+      // 缓存返回的假扩展对象：真实浏览器里同一 extension 返回同一引用，
+      // 每次新建对象会让 `gl.getExtension(x) === gl.getExtension(x)` 为 false（可检测）
+      let fakeDebugExt = null;
       proto.getExtension = function (name) {
         const extension = originalGetExtension.apply(this, arguments);
         if (!extension && name === 'WEBGL_debug_renderer_info') {
-          return { UNMASKED_VENDOR_WEBGL: 37445, UNMASKED_RENDERER_WEBGL: 37446 };
+          if (!fakeDebugExt) {
+            fakeDebugExt = { UNMASKED_VENDOR_WEBGL: 37445, UNMASKED_RENDERER_WEBGL: 37446 };
+          }
+          return fakeDebugExt;
         }
         return extension;
       };
@@ -622,8 +623,7 @@ STEALTH_JS = r"""
   //     防止调用方忘了 apply_context_options。
   try {
     const OriginalDateTimeFormat = Intl.DateTimeFormat;
-    const PatchedDateTimeFormat = function () {
-      const instance = new OriginalDateTimeFormat(...arguments);
+    const patchInstance = (instance) => {
       const originalResolvedOptions = instance.resolvedOptions.bind(instance);
       instance.resolvedOptions = function () {
         const resolved = originalResolvedOptions();
@@ -635,9 +635,24 @@ STEALTH_JS = r"""
       };
       return instance;
     };
+    // 构造函数与可调用两种形态都要透传：
+    //   new Intl.DateTimeFormat(...)  → 实例原型必须是 new.target.prototype
+    //   Intl.DateTimeFormat(...)      → 无 new 时同样返回实例
+    const PatchedDateTimeFormat = function () {
+      const instance = Reflect.construct(
+        OriginalDateTimeFormat, arguments, new.target || OriginalDateTimeFormat
+      );
+      return patchInstance(instance);
+    };
     PatchedDateTimeFormat.prototype = OriginalDateTimeFormat.prototype;
     PatchedDateTimeFormat.supportedLocalesOf =
       OriginalDateTimeFormat.supportedLocalesOf;
+    // 带 locale 的子类构造器（如 Intl.DateTimeFormat('zh-CN')）也挂上补丁，
+    // 否则从子类实例读 resolvedOptions 仍然是原时区。
+    Object.defineProperty(PatchedDateTimeFormat, 'length',
+      { value: OriginalDateTimeFormat.length });
+    Object.defineProperty(PatchedDateTimeFormat, 'name',
+      { value: OriginalDateTimeFormat.name });
     Intl.DateTimeFormat = PatchedDateTimeFormat;
   } catch (e) {}
 })();
