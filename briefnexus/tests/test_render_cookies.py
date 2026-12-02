@@ -53,7 +53,7 @@ class _FakeResp:
 
 class _FakePage:
     def __init__(self, html="<html>detail</html>",
-                 url="https://www.zhipin.com/job_detail/1.html"):
+                 url="https://example.com/job_detail/1.html"):
         self._html = html
         self.url = url
         self._resp = _FakeResp()
@@ -161,8 +161,8 @@ class RenderExecutorCookiesTest(unittest.TestCase):
 
     def test_render_cookies_passed_via_stdin_not_argv(self):
         """R2: cookies 经 stdin JSON 传 worker, argv 中无任何 cookie 值"""
-        cookies = [{"name": "__zp_stoken__", "value": "TOP-SECRET-VALUE",
-                    "domain": "www.zhipin.com", "path": "/"}]
+        cookies = [{"name": "session_token", "value": "TOP-SECRET-VALUE",
+                    "domain": "www.example.com", "path": "/"}]
         proc = _Proc(stdout=_ok_stdout())
         ex = RenderExecutor()
         with mock.patch("briefnexus.core.render.subprocess.run", return_value=proc) as m_run:
@@ -172,7 +172,7 @@ class RenderExecutorCookiesTest(unittest.TestCase):
         self.assertIn("--cookies-stdin", cmd)
         argv_blob = json.dumps(cmd)
         self.assertNotIn("TOP-SECRET-VALUE", argv_blob)   # argv 无 cookie 值
-        self.assertNotIn("__zp_stoken__", argv_blob)
+        self.assertNotIn("session_token", argv_blob)
         sent = json.loads(m_run.call_args.kwargs["input"])  # stdin 载荷
         self.assertEqual(sent, {"cookies": cookies})
         self.assertIsInstance(m_run.call_args.kwargs["input"], str)
@@ -253,7 +253,7 @@ class RenderWorkerCookiesTest(unittest.TestCase):
     def test_worker_add_cookies_called(self):
         """R8: _render 走 new_context + add_cookies(cookies), 返回 html"""
         browser = self._browser(_FakeContext(_FakePage()))
-        cookies = [{"name": "a", "value": "1", "domain": "www.zhipin.com"}]
+        cookies = [{"name": "a", "value": "1", "domain": "www.example.com"}]
         with mock.patch("playwright.sync_api.sync_playwright",
                         return_value=_FakePlaywright(browser)):
             result = render_worker._render("https://x", 30.0, cookies)

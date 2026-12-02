@@ -143,19 +143,42 @@ def test_captcha_keyword_is_challenge():
     _assert_evidence(verdict)
 
 
-def test_xianyu_risk_marker_is_challenge():
-    verdict = diagnose_html("<html>RGV587 哎哟喂，被挤爆啦</html>")
+def test_site_specific_marker_via_extra_markers():
+    """站点特有风控词不属于通用库，必须由调用方通过 extra_markers 传入。
 
+    BF 只内置业界通用词（Cloudflare/验证码），站点文案是应用层知识
+    —— 否则库要为保证某站改版而频繁发版，其他使用者也被无关词干扰。
+    """
+    html = "<html>RGV587 哎哟喂，被挤爆啦</html>"
+
+    # 不传 → 不识别（通用词表里没有 RGV587）
+    plain = diagnose_html(html)
+    assert plain.layer is not BlockLayer.CHALLENGE or \
+        "RGV587" not in plain.evidence.get("markers", [])
+
+    # 传了就识别
+    verdict = diagnose_html(html, extra_markers=["RGV587", "被挤爆"])
     assert verdict.layer is BlockLayer.CHALLENGE
     assert "RGV587" in verdict.evidence["markers"]
 
 
-def test_boss_risk_marker_is_challenge():
-    verdict = diagnose_html('<html><body>{"code":37,"message":"环境存在异常"}</body></html>')
+def test_generic_library_has_no_site_markers():
+    """通用库的挑战词表里不能出现具体站点的文案（纯净性约束）。"""
+    from briefnexus.antiblock.diagnose import CHALLENGE_MARKERS
 
+    joined = " ".join(CHALLENGE_MARKERS).lower()
+    for site_word in ("rgv587", "zhipin", "goofish", "xianyu", "boss"):
+        assert site_word not in joined, f"通用词表不该含站点词：{site_word}"
+
+
+def test_extra_markers_accepts_site_specific():
+    """应用层可注入站点文案，命中后正确判为内容层。"""
+    verdict = diagnose_html(
+        '<html><body>{"code":37,"message":"环境存在异常"}</body></html>',
+        extra_markers=["环境存在异常", 'code":37'],
+    )
     assert verdict.layer is BlockLayer.CHALLENGE
     assert "环境存在异常" in verdict.evidence["markers"]
-    assert 'code":37' in verdict.evidence["markers"]
 
 
 def test_challenge_markers_are_case_insensitive():

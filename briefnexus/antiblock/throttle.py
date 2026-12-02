@@ -9,9 +9,9 @@
     from briefnexus.antiblock import Throttle
 
     throttle = Throttle(min_interval=1.5, jitter=0.8)
-    throttle.wait("www.zhipin.com")
+    throttle.wait("example.com")
     sess.get(url)
-    throttle.wait("www.zhipin.com")   # 距上一次至少 1.5s，另加 0~0.8s 抖动
+    throttle.wait("example.com")   # 距上一次至少 1.5s，另加 0~0.8s 抖动
 
 设计取舍：
     - 时间用 ``time.monotonic()``：墙上时钟被 NTP 回拨时，monotonic 不会让节流

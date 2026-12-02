@@ -70,13 +70,23 @@ class Verdict:
 
 
 # 挑战特征词表：命中任意一个都说明站点在「主动挑战」，属于第 ④ 层。
-# 这些词是闲鱼/BOSS/Cloudflare 等常见风控页面的原文，可按需扩展。
+#
+# ⚠️ 这里只放**业界通用**的词（Cloudflare 质询、通用验证码、通用拒绝页）。
+# 具体站点特有的风控文案（如某站的 `RGV587` / `环境存在异常`）属于**应用层的站点知识**，
+# 不应该硬编码进通用库 —— 通过 extra_markers 参数传进来：
+#
+#     from briefnexus.antiblock import diagnose_response
+#     v = diagnose_response(resp, extra_markers=["RGV587", "环境存在异常"])
+#
+# 理由：库一旦内置某站文案，下次那站改版就得发新版本；而且别的使用者被无关词干扰。
 CHALLENGE_MARKERS = [
-    "验证码", "captcha", "滑动验证", "滑块", "人机验证",
-    "security check", "请稍候", "checking your browser",
-    "cf-challenge", "cloudflare", "just a moment",
-    "RGV587", "哎哟喂", "被挤爆",  # 闲鱼风控
-    "环境存在异常", 'code":37',  # BOSS 风控
+    # 通用验证码
+    "验证码", "captcha", "滑动验证", "滑块", "人机验证", "verify you are human",
+    # Cloudflare 质询
+    "security check", "checking your browser", "cf-challenge", "just a moment",
+    "cloudflare",
+    # 通用拒绝（注意：不要放 "too many requests"/"请求过于频繁" ——
+    # 那是 429 限速的标准响应文本，属于请求层退让信号，不是内容层挑战）
     "access denied", "forbidden",
 ]
 
@@ -178,14 +188,17 @@ def _waf_features(headers) -> list[str]:
     return features
 
 
-def _diagnose(status, body: str, headers, source: str) -> Verdict:
+def _diagnose(status, body: str, headers, source: str, extra_markers=None) -> Verdict:
     """核心判定（诊断规则集中在这里，三个公开入口共用）。"""
     body = body if isinstance(body, str) else ""
     status = _coerce_status(status)
     content_length = len(body)
     evidence = _base_evidence(status, content_length, source)
 
-    challenge_hits = _find_markers(body, CHALLENGE_MARKERS)
+    markers = list(CHALLENGE_MARKERS)
+    if extra_markers:
+        markers.extend(extra_markers)
+    challenge_hits = _find_markers(body, markers)
     fingerprint_hits = _find_markers(body, FINGERPRINT_MARKERS)
 
     # 1. 2xx 且内容正常 → 没被拦。
@@ -320,7 +333,7 @@ def _body_of(resp) -> str:
     return ""
 
 
-def diagnose_response(resp) -> Verdict:
+def diagnose_response(resp, extra_markers=None) -> Verdict:
     """从 ``requests.Response`` 判定被哪层拦。
 
     判定顺序（按优先级）：
@@ -343,12 +356,12 @@ def diagnose_response(resp) -> Verdict:
         status = _coerce_status(getattr(resp, "status_code", None))
         headers = getattr(resp, "headers", None)
         body = _body_of(resp)
-        return _diagnose(status, body, headers, "response")
+        return _diagnose(status, body, headers, "response", extra_markers)
     except Exception as exc:  # 诊断不能再抛异常
         return _unknown(f"响应诊断内部异常：{type(exc).__name__}", "response")
 
 
-def diagnose_html(html: str, status: int = 200) -> Verdict:
+def diagnose_html(html: str, status: int = 200, extra_markers=None) -> Verdict:
     """从 HTML 内容判定（用于渲染后检查，也可直接喂原始响应体）。
 
     与 :func:`diagnose_response` 共用同一套规则，只是没有响应头，
@@ -363,7 +376,7 @@ def diagnose_html(html: str, status: int = 200) -> Verdict:
             body = html
         else:
             body = str(html)
-        return _diagnose(status, body, None, "html")
+        return _diagnose(status, body, None, "html", extra_markers)
     except Exception as exc:  # 诊断不能再抛异常
         return _unknown(f"HTML 诊断内部异常：{type(exc).__name__}", "html")
 

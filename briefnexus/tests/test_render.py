@@ -6,7 +6,7 @@
   T11     RenderedResponse duck typing(text/content/encoding/url/ok/headers/json/raise_for_status)
   T12-T13 cli._sess(render=False/True) 返回类型
   T14-T19 cmd_run/cmd_check 逐源 render 标志解析 + 渲染失败不中断整体
-  T20     boss_zhipin 采集器接口(正常提取 / 反爬空壳 / 网络失败 → [])
+  T20     采集器接口(正常提取 / 反爬空壳 / 网络失败 → [])
 """
 import contextlib
 import io
@@ -130,7 +130,7 @@ class _FakeResp:
 
 
 class _FakeRespSession:
-    """boss_zhipin 正常路径: get 返回预设文本"""
+    """正常路径: get 返回预设文本"""
 
     def __init__(self, text, status=200):
         self._resp = _FakeResp(text, status)
@@ -140,7 +140,7 @@ class _FakeRespSession:
 
 
 class _BoomSession:
-    """boss_zhipin 网络失败路径: get 抛异常"""
+    """网络失败路径: get 抛异常"""
 
     def get(self, url, **kwargs):
         raise RuntimeError("network down")
