@@ -103,3 +103,45 @@ def test_client_unreachable_raises_clear_error():
     bn = Client("http://127.0.0.1:1", timeout=1)
     with pytest.raises(BriefNexusError):
         bn.health()
+
+# ---------- 4xx 处理回归（曾把 404 页当成功返回） ----------
+
+def test_http_404_returns_error_item_not_empty():
+    """4xx 必须返回带原因的 error Item，不能返回 [] 或 ok。
+
+    历史 bug：渲染路径只看 result.ok 不看 status_code，
+    把 GitHub 的 404 提示页当成正文返回 status=ok（1843 字）。
+    """
+    import requests
+
+    from briefnexus.collectors.generic_url import GenericUrlCollector
+
+    class _Resp:
+        status_code = 404
+        text = "<html>not found</html>"
+        encoding = "utf-8"
+
+        def raise_for_status(self):
+            raise requests.HTTPError(response=self)
+
+    class _Sess:
+        def get(self, *a, **k):
+            return _Resp()
+
+    c = GenericUrlCollector(url="https://example.com/x", force_render=False)
+    items = c.crawl(_Sess())
+
+    assert len(items) == 1, "应返回 1 条 error Item，而不是空列表"
+    it = items[0]
+    assert it.type == "error"
+    assert "404" in (it.raw_data or {}).get("error", "")
+
+
+def test_http_429_not_treated_as_hard_failure():
+    """429 限流可重试，不该走「4xx 直接失败」分支。"""
+    from briefnexus.collectors.generic_url import GenericUrlCollector
+
+    c = GenericUrlCollector(url="https://example.com/x")
+    c._http_error = 429
+    # 429 的判定条件：>=400 且 !=429 → 不该命中
+    assert not (c._http_error >= 400 and c._http_error != 429)

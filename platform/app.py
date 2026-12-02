@@ -373,6 +373,12 @@ def create_app(cfg: dict | None = None, scheduler_opts: dict | None = None) -> F
                         raw = json.loads(raw)
                     except ValueError:
                         raw = {}
+                # 采集器用 type=error 的 Item 传递明确失败原因（如 HTTP 404），
+                # 不能把这类结果当 status=ok 返回，否则调用方会拿到错误页当正文
+                if item.get("type") == "error":
+                    return {"url": url, "status": "failed",
+                            "error": raw.get("error") or "抓取失败",
+                            "method": raw.get("method"), "text_chars": 0}
                 return {
                     "url": url,
                     "status": "ok",

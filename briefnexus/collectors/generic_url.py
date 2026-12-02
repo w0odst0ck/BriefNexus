@@ -73,6 +73,8 @@ class GenericUrlCollector(BaseCollector):
         self.include_links = bool(include_links)
         self.include_images = bool(include_images)
         self.timeout = float(timeout)
+        self._http_error = 0        # 静态/渲染任一路径遇到的 HTTP 错误码（0=无）
+        self._fail_reason = ""      # 失败原因（给上层/调用方看，不含敏感信息）
 
     # ---------- 主流程 ----------
 
@@ -90,6 +92,15 @@ class GenericUrlCollector(BaseCollector):
         if not self.force_render:
             html, _status = self._fetch_static(sess)
             method = "static"
+
+        # ①b 明确的客户端/服务端错误 → 直接失败，不进渲染降级
+        # 404/410 渲染还是 404，白白多等几十秒；429 限流则值得重试
+        if self._http_error >= 400 and self._http_error != 429:
+            logger.error("目标返回 HTTP %d，跳过渲染降级：%s",
+                         self._http_error, self.url[:100])
+            # 保持「永不抛异常」契约：返回带错误的空 Item，上层据此给可读原因
+            self._fail_reason = f"HTTP {self._http_error}"
+            return [self._error_item(f"目标返回 HTTP {self._http_error}")]
 
         # ② 静态不足 → 渲染降级
         text_probe = self._extract(html)[0] if html else ""
@@ -151,6 +162,9 @@ class GenericUrlCollector(BaseCollector):
             return r.text, r.status_code
         except requests.HTTPError as e:
             logger.warning("静态抓取 HTTP 错误：%s", e)
+            # 记下状态码：404/410 这类「页面本来就不存在」不该反复重试或渲染
+            if e.response is not None:
+                self._http_error = e.response.status_code
             return "", 0
         except requests.RequestException as e:
             logger.warning("静态抓取失败（%s）：%s", type(e).__name__, e)
@@ -167,6 +181,13 @@ class GenericUrlCollector(BaseCollector):
             ex = RenderExecutor(default_timeout=max(30.0, self.timeout))
             result = ex.render(self.url)
             if result.ok and result.html:
+                # 渲染也会拿到 4xx/5xx 的错误页（如 404 提示），只判 ok 会把
+                # 「页面不存在」当成抓取成功返回给调用方。
+                code = result.status_code or 0
+                if code >= 400:
+                    logger.warning("渲染返回 HTTP %d，视为失败：%s", code, self.url[:80])
+                    self._http_error = code
+                    return ""
                 return result.html
             logger.warning("渲染失败：%s", (result.error or "")[:120])
             return ""
@@ -239,6 +260,18 @@ class GenericUrlCollector(BaseCollector):
         return ""
 
     # ---------- 辅助 ----------
+
+    def _error_item(self, reason: str) -> NewsItem:
+        """失败产物：一条 type=error 的 Item，把原因带给上层。
+
+        平台在 items 非空时不会判 source_empty，调用方能从 raw_data.error
+        看到具体原因（HTTP 404 / 反爬 / 超时），而不是笼统的 source_empty。
+        """
+        item = NewsItem(title=f"[抓取失败] {self.url[:80]}", url=self.url,
+                        source=self.source_name, domain="", type="error")
+        item.raw_data = {"text": "", "error": reason, "method": "none",
+                         "extractor": "none", "elapsed_s": 0, "quality": "none"}
+        return item
 
     def _make_item(self, title: str, text: str, method: str,
                    extractor: str, elapsed: float,
