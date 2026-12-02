@@ -20,6 +20,12 @@
     if verdict.layer is BlockLayer.FINGERPRINT:
         ...  # 换渲染 + StealthProfile 指纹伪装
 """
+from briefnexus.antiblock.browser import (
+    PageResult,
+    PersistentBrowser,
+    ensure_display,
+    launch_args_default,
+)
 from briefnexus.antiblock.diagnose import (
     CHALLENGE_MARKERS,
     FINGERPRINT_MARKERS,
@@ -49,6 +55,8 @@ __all__ = [
     "FINGERPRINT_MARKERS",
     "STEALTH_JS",
     "BlockLayer",
+    "PageResult",
+    "PersistentBrowser",
     "ProxyPool",
     "RetryPolicy",
     "RetryableError",
@@ -65,5 +73,7 @@ __all__ = [
     "diagnose_exception",
     "diagnose_html",
     "diagnose_response",
+    "ensure_display",
+    "launch_args_default",
     "with_retry",
 ]
