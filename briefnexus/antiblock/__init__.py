@@ -1,7 +1,8 @@
 """通用反爬工具集（BF 层）。
 
-只放站点无关的机制：节流、重试、UA 池、代理池、会话工厂。签名算法、API
-端点、响应字段、凭证存储属于应用层（RC），不要往这里加。
+只放站点无关的机制：节流、重试、UA 池、代理池、会话工厂、指纹伪装、
+四层诊断。签名算法、API 端点、响应字段、凭证存储属于应用层（RC），
+不要往这里加。
 
 快速开始::
 
@@ -10,21 +11,59 @@
     sf = SessionFactory(throttle=Throttle(min_interval=1.5, jitter=0.5))
     sess = sf.build()
     resp = sess.get("https://example.com")
+
+被拦之后先诊断，再决定要不要上浏览器::
+
+    from briefnexus.antiblock import diagnose_response, BlockLayer
+
+    verdict = diagnose_response(resp)
+    if verdict.layer is BlockLayer.FINGERPRINT:
+        ...  # 换渲染 + StealthProfile 指纹伪装
 """
+from briefnexus.antiblock.diagnose import (
+    CHALLENGE_MARKERS,
+    FINGERPRINT_MARKERS,
+    BlockLayer,
+    Verdict,
+    diagnose_exception,
+    diagnose_html,
+    diagnose_response,
+)
 from briefnexus.antiblock.proxy import ProxyPool
 from briefnexus.antiblock.retry import RetryableError, RetryPolicy, with_retry
 from briefnexus.antiblock.session import SessionFactory, ThrottledSession
+from briefnexus.antiblock.stealth import (
+    STEALTH_JS,
+    StealthProfile,
+    apply_context_options,
+    apply_launch_args,
+    apply_stealth,
+    build_stealth_js,
+)
 from briefnexus.antiblock.throttle import Throttle
 from briefnexus.antiblock.useragent import DEFAULT_AGENTS, UserAgentPool
 
 __all__ = [
+    "CHALLENGE_MARKERS",
     "DEFAULT_AGENTS",
+    "FINGERPRINT_MARKERS",
+    "STEALTH_JS",
+    "BlockLayer",
     "ProxyPool",
     "RetryPolicy",
     "RetryableError",
     "SessionFactory",
+    "StealthProfile",
     "Throttle",
     "ThrottledSession",
     "UserAgentPool",
+    "Verdict",
+    "apply_context_options",
+    "apply_launch_args",
+    "apply_stealth",
+    "build_stealth_js",
+    "diagnose_exception",
+    "diagnose_html",
+    "diagnose_response",
     "with_retry",
 ]
