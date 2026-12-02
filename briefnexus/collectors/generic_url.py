@@ -91,7 +91,7 @@ class GenericUrlCollector(BaseCollector):
     def __init__(self, url: str = "", force_render: bool = False,
                  max_chars: int = MAX_CHARS, include_links: bool = True,
                  include_images: bool = True, timeout: float = 20.0,
-                 max_age: int = 7, **kwargs):
+                 max_age: int = 7, cookies: dict | None = None, **kwargs):
         super().__init__(max_age=max_age)
         self.url = (url or "").strip()
         self.force_render = bool(force_render)
@@ -99,6 +99,7 @@ class GenericUrlCollector(BaseCollector):
         self.include_links = bool(include_links)
         self.include_images = bool(include_images)
         self.timeout = float(timeout)
+        self.cookies = cookies or None   # 调用方注入，本类不存储不持久化
         self._http_error = 0        # 静态/渲染任一路径遇到的 HTTP 错误码（0=无）
         self._fail_reason = ""      # 失败原因（给上层/调用方看，不含敏感信息）
         self._retry_after = None    # 429 时服务端给的 Retry-After（秒）
@@ -204,7 +205,8 @@ class GenericUrlCollector(BaseCollector):
             headers = {"User-Agent": DEFAULT_UA,
                        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                        "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"}
-            r = sess.get(self.url, timeout=self.timeout, headers=headers)
+            r = sess.get(self.url, timeout=self.timeout, headers=headers,
+                         cookies=self.cookies)
             r.raise_for_status()
             # 部分中文站声明错误编码，用 apparent_encoding 兜底
             if not r.encoding or r.encoding.lower() in ("iso-8859-1", "ascii"):
@@ -232,7 +234,7 @@ class GenericUrlCollector(BaseCollector):
             return ""
         try:
             ex = RenderExecutor(default_timeout=max(30.0, self.timeout))
-            result = ex.render(self.url)
+            result = ex.render(self.url, cookies=self._render_cookies())
             if result.ok and result.html:
                 # 渲染也会拿到 4xx/5xx 的错误页（如 404 提示），只判 ok 会把
                 # 「页面不存在」当成抓取成功返回给调用方。
@@ -319,6 +321,21 @@ class GenericUrlCollector(BaseCollector):
         if self._retry_after is not None:
             return self._retry_after
         return min(RETRY_429_BASE * (2 ** attempt), RETRY_429_CAP)
+
+    def _render_cookies(self) -> list[dict] | None:
+        """dict{name:value} → playwright 的 add_cookies 格式。
+
+        渲染器要 list[dict]（含 domain/path），而注入进来的常是简单 dict。
+        domain 不写会让 playwright 按当前页自动推断，这里显式给目标域更稳。
+        """
+        if not self.cookies:
+            return None
+        if isinstance(self.cookies, list):
+            return self.cookies or None
+        from urllib.parse import urlparse
+        host = urlparse(self.url).hostname or ""
+        return [{"name": k, "value": str(v), "domain": host, "path": "/"}
+                for k, v in self.cookies.items()]
 
     def _error_item(self, reason: str) -> NewsItem:
         """失败产物：一条 type=error 的 Item，把原因带给上层。

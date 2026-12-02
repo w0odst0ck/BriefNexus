@@ -53,7 +53,10 @@ class Document:
 
 
 def fetch(url: str, *, force_render: bool = False, max_chars: int = 50_000,
-          timeout: float = 20.0, session: requests.Session | None = None) -> Document:
+          timeout: float = 20.0, session: requests.Session | None = None,
+          cookies: dict | list | None = None, headers: dict | None = None,
+          user_agent: str | None = None,
+          proxy: str | None = None) -> Document:
     """抓一个 URL 并抽正文。
 
     Args:
@@ -61,13 +64,36 @@ def fetch(url: str, *, force_render: bool = False, max_chars: int = 50_000,
         force_render: 强制走 CDP 渲染（慢，但能过 JS 站）
         max_chars: 正文上限字符数
         timeout: 单次 HTTP 超时秒数
-        session: 复用外部 requests.Session（带 cookie/代理时有用）
+        session: 复用外部 requests.Session
+        cookies: 凭证 cookie。dict{name:value} 或 list[{name,value,domain,path}]
+                 ⚠️ 本库**不存储、不管理**凭证 —— 由调用方（应用层）负责
+        headers: 额外请求头
+        user_agent: 覆盖默认 UA
+        proxy: 代理地址，如 "http://127.0.0.1:7890"
 
     返回 Document。失败时 status != "ok" 且 error 有明确原因，**不抛异常**。
+
+    凭证注入示例（凭证来源由调用方决定，库不关心）:
+
+        from briefnexus import fetch
+        doc = fetch(url, cookies={"session": "abc"}, user_agent="...")
+    
     """
     if not _valid_url(url):
         return Document(url=url, status="failed",
                         error="URL 非法或非 http(s)")
+
+    # 凭证归一化（dict 或 list 都接受）
+    norm_cookies = _normalize_cookies(cookies)
+
+    # 会话准备：注入凭证，只作用于本次请求
+    sess = session or _default_session()
+    if headers:
+        sess.headers.update(headers)
+    if user_agent:
+        sess.headers["User-Agent"] = user_agent
+    if proxy:
+        sess.proxies.update({"http": proxy, "https": proxy})
 
     # 委托给 GenericUrlCollector，保证与平台侧行为完全一致
     from briefnexus.collectors.generic_url import GenericUrlCollector
@@ -75,9 +101,8 @@ def fetch(url: str, *, force_render: bool = False, max_chars: int = 50_000,
     collector = GenericUrlCollector(
         url=url, force_render=force_render,
         max_chars=max_chars, timeout=timeout,
+        cookies=norm_cookies,
     )
-
-    sess = session or _default_session()
     try:
         items = collector.crawl(sess)
     except Exception as e:                        # 采集器本身承诺不抛，这里兜底
@@ -105,6 +130,24 @@ def fetch(url: str, *, force_render: bool = False, max_chars: int = 50_000,
         elapsed_s=raw.get("elapsed_s", 0.0),
         links=raw.get("links", []) or [], images=raw.get("images", []) or [],
     )
+
+
+def _normalize_cookies(cookies: dict | list | None) -> dict | None:
+    """统一成 requests 用的 {name: value}。
+
+    接受两种形态：
+      dict  —— {"a": "1"}（调用方自己从存储里取的）
+      list  —— [{"name": "a", "value": "1", ...}]（浏览器导出格式）
+    """
+    if not cookies:
+        return None
+    if isinstance(cookies, dict):
+        return {str(k): str(v) for k, v in cookies.items() if v is not None}
+    out = {}
+    for c in cookies:
+        if isinstance(c, dict) and c.get("name") and c.get("value") is not None:
+            out[str(c["name"])] = str(c["value"])
+    return out or None
 
 
 def _valid_url(url: str) -> bool:
