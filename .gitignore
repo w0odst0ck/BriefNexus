@@ -47,3 +47,7 @@ scripts/healthcheck.sh
 scripts/migrate_db.py
 # 打包生成物
 briefnexus.egg-info/
+
+# 只给自己的临时内容
+notes/
+TODO*
