@@ -204,6 +204,116 @@ Returns everything a client needs to self-configure:
 
 ---
 
+## Anti-bot toolkit
+
+Scraping real sites means dealing with rate limits, fingerprinting, and challenge pages.
+This package ships the machinery so you don't rebuild it for every source.
+
+```python
+from briefnexus.antiblock import (
+    Throttle, RetryPolicy, UserAgentPool, ProxyPool,
+    SessionFactory, StealthProfile, diagnose_response, PersistentBrowser,
+)
+```
+
+### One-liner: a session that behaves
+
+```python
+from briefnexus.antiblock import SessionFactory
+
+sess = SessionFactory().build(cookies={"session": "abc"})
+resp = sess.get("https://example.com/list")     # throttled + retried + proxied
+```
+
+`SessionFactory` wires together UA rotation, per-host throttling, 5xx retry, and proxy
+rotation. `ThrottledSession` subclasses `requests.Session`, so it drops into any
+existing collector unchanged.
+
+### Diagnose what stopped you
+
+Anti-bot is a four-layer funnel. Knowing *which* layer blocked you tells you what to change:
+
+| Layer | Symptom | Action |
+|---|---|---|
+| `request` | 429, IP ban, UA rejected | Slow down, rotate IP / UA — **no browser needed** |
+| `fingerprint` | Empty shell, JS-only page | Switch to rendering + fingerprint fixes |
+| `behavior` | Suspicious mouse/scroll patterns | Add human-like interaction |
+| `challenge` | CAPTCHA, WAF rule, signed API | Cheapest to route around; otherwise human |
+
+```python
+from briefnexus.antiblock import diagnose_response
+
+v = diagnose_response(resp)
+print(v.layer, v.suggestion, v.retryable)
+# BlockLayer.CHALLENGE  '停止'  False
+```
+
+Site-specific challenge wording (e.g. a particular site's risk-control message) is
+application knowledge, not library knowledge — pass it in:
+
+```python
+v = diagnose_response(resp, extra_markers=["YOUR_SITE_MARKER"])
+```
+
+### 429 is a step back, not a retry
+
+Retrying a 429 tells the risk engine you're a script (humans don't hammer). That
+escalates you from "rate-limited" to "show me a CAPTCHA". So `RetryPolicy` retries
+**5xx only**, and 429 triggers a throttle penalty instead:
+
+```python
+throttle.penalize("example.com")   # interval doubles, capped at 16x
+throttle.reward("example.com")     # successful calls decay it back
+```
+
+### Fingerprint consistency
+
+Headless browsers leak a dozen detectable defaults. `StealthProfile` keeps the four
+dimensions that must agree — UA, platform, timezone, locale — plus a stealth JS bundle
+covering `navigator.webdriver`, plugins, WebGL, canvas noise, and `chrome.runtime`.
+
+```python
+from briefnexus.antiblock import StealthProfile, apply_context_options, apply_stealth
+
+profile = StealthProfile.windows_zh()
+ctx = browser.new_context(**apply_context_options(profile))
+apply_stealth(page, profile)          # call before goto
+```
+
+> Inconsistent spoofing is *worse* than none: changing UA without changing `platform`
+> is itself a signal.
+
+### Persistent login sessions
+
+Sites that need login can't be scraped from a fresh context each time. `PersistentBrowser`
+reuses a Chrome profile so cookies survive across runs:
+
+```python
+from briefnexus.antiblock import PersistentBrowser
+
+with PersistentBrowser("/path/to/profile", user_agent=UA) as b:
+    b.inject_cookies(credential_cookies)
+    page = b.visit("https://example.com/dashboard")
+    fresh = b.export_cookies(domain_filter="example.com")
+```
+
+> **Note:** most login-gated sites detect `headless=True` and refuse to render.
+> Run under a virtual display instead:
+> `xvfb-run -a --server-args="-screen 0 1920x1080x24" python your_script.py`
+
+### Modules
+
+| Module | What it does |
+|---|---|
+| `throttle` | Per-key rate limiting + penalty/reward on 429 |
+| `retry` | Exponential backoff for 5xx, honours `Retry-After` |
+| `useragent` | UA pool with matching `sec-ch-ua` client hints |
+| `proxy` | Proxy rotation with cooldown on failure |
+| `session` | `ThrottledSession` — drop-in `requests.Session` |
+| `stealth` | Fingerprint consistency + anti-detection JS |
+| `diagnose` | Four-layer block classification |
+| `browser` | Persistent profile sessions (Xvfb friendly) |
+
 ## Adding a source
 
 Drop a file in `briefnexus/collectors/`:
@@ -238,6 +348,8 @@ Restart. Done — no platform code changes.
 | Limitation | Why |
 |---|---|
 | **JS-heavy sites return `thin`** in Docker | Image has no browser (275MB vs 1.5GB+). Install playwright locally, or set `force_render: true` |
+| **Login-gated sites need Xvfb** | Most detect `headless=True` and serve an empty shell. Run under `xvfb-run` with `PersistentBrowser` |
+| **429 is never retried** | Retrying escalates risk control. Use `Throttle.penalize()` to back off instead |
 | **Single process only** | Storage is in-memory. `--workers>1` breaks task routing |
 | **Results expire in 1 hour** | Zero-persistence by design. Nothing written to disk |
 
