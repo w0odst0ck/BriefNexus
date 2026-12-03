@@ -248,7 +248,11 @@ class GenericUrlCollector(BaseCollector):
                     return "", 0
                 hops += 1
                 # 跨域重定向时不得继续带原站 cookie（否则凭证会泄漏给第三方）
-                same_host = urlsplit(nxt).netloc == urlsplit(self.url).netloc
+                # cookie 只跟随「入口主机」。self.cookies 是调用方给最初 URL 的凭证，
+                # 一旦 A→B 发生跨域，后续即便 B→B2 同站也不能把 A 的凭证发给 B。
+                # 故基准恒为 self.url，不随跳转漂移（漂移会造成凭证泄漏）。
+                # 用 hostname 而非 netloc：netloc 会带上 user:pass@ 与端口。
+                same_host = urlsplit(nxt).hostname == urlsplit(self.url).hostname
                 hop_cookies = self.cookies if same_host else None
                 r = sess.get(nxt, timeout=self.timeout, headers=headers,
                              cookies=hop_cookies, allow_redirects=False)

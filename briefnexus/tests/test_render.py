@@ -61,9 +61,10 @@ class _FakeExecutor:
 class _FakeSess:
     """cli._sess 的替身: 按 render 标志返回可辨识对象"""
 
-    def __init__(self, render=False, render_timeout=30.0):
+    def __init__(self, render=False, render_timeout=30.0, allow_private=False):
         self.render = render
         self.render_timeout = render_timeout
+        self.allow_private = allow_private
 
     def __repr__(self):  # 便于断言失败时定位
         return f"_FakeSess(render={self.render})"

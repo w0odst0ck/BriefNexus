@@ -90,8 +90,9 @@ def _install_ssrf_guard(page, allow_private: bool) -> None:
     """
     try:
         from briefnexus.core.urlguard import is_safe_url
-    except Exception:
-        return
+    except Exception as exc:      # 守卫不可用 = 防护失效，宁可拒绝渲染
+        logger.warning("SSRF 守卫模块不可用，渲染已禁用：%s", type(exc).__name__)
+        raise
 
     def _handler(route):
         try:

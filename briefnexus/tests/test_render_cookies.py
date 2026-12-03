@@ -320,3 +320,69 @@ class RenderWorkerCookiesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_render_aware_session_forwards_allow_private():
+    """allow_private 必须透传到浏览器层 SSRF 守卫。
+
+    历史 bug：RenderAwareSession 只往下传 cookies，allow_private 被丢弃，
+    导致自托管抓内网时浏览器层守卫仍按 False 拒绝，渲染半途而废。
+    """
+    from briefnexus.core.render import RenderAwareSession
+
+    seen = {}
+
+    class _Executor:
+        def render(self, url, timeout=None, cookies=None, allow_private=False):
+            seen["allow_private"] = allow_private
+            return type("R", (), {"ok": False, "html": "", "error": "stub",
+                                  "status_code": 0})()
+
+    class _Sess:
+        def get(self, url, **kw):
+            return type("P", (), {"text": "", "status_code": 200})()
+
+    sess = RenderAwareSession(_Sess(), _Executor(), allow_private=True)
+    sess.get("http://10.0.0.5/page")
+
+    assert seen["allow_private"] is True, "构造级 allow_private 未透传"
+
+
+def test_render_aware_session_allow_private_per_request_override():
+    """逐请求 allow_private 覆盖构造默认值。"""
+    from briefnexus.core.render import RenderAwareSession
+
+    seen = {}
+
+    class _Executor:
+        def render(self, url, timeout=None, cookies=None, allow_private=False):
+            seen["allow_private"] = allow_private
+            return type("R", (), {"ok": False, "html": "", "error": "stub",
+                                  "status_code": 0})()
+
+    class _Sess:
+        def get(self, url, **kw):
+            return type("P", (), {"text": "", "status_code": 200})()
+
+    sess = RenderAwareSession(_Sess(), _Executor(), allow_private=False)
+    sess.get("http://10.0.0.5/page", allow_private=True)
+
+    assert seen["allow_private"] is True, "逐请求覆盖未生效"
+
+
+def test_render_aware_session_tolerates_legacy_executor():
+    """旧 executor 不认 allow_private 时不得抛异常。"""
+    from briefnexus.core.render import RenderAwareSession
+
+    class _LegacyExecutor:
+        def render(self, url, timeout=None, cookies=None):
+            return type("R", (), {"ok": False, "html": "", "error": "stub",
+                                  "status_code": 0})()
+
+    class _Sess:
+        def get(self, url, **kw):
+            return type("P", (), {"text": "", "status_code": 200})()
+
+    sess = RenderAwareSession(_Sess(), _LegacyExecutor(), allow_private=True)
+    resp = sess.get("https://example.com/page")   # 不应抛 TypeError
+    assert resp is not None

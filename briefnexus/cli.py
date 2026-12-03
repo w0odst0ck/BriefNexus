@@ -61,11 +61,13 @@ def _load_config(path: str | None = None) -> dict:
         return {}
 
 
-def _sess(render: bool = False, render_timeout: float = 30.0):
+def _sess(render: bool = False, render_timeout: float = 30.0,
+          allow_private: bool = False):
     """构造会话; render=True 时包一层 RenderAwareSession(渲染感知)
 
     默认 render=False 行为与改动前逐字节一致(裸 requests.Session)。
     渲染仅对 sources.yaml 声明 render: true 的源启用。
+    allow_private 透传给浏览器层 SSRF 守卫(自托管抓本机/内网时才开)。
     """
     import requests
     s = requests.Session()
@@ -75,7 +77,8 @@ def _sess(render: bool = False, render_timeout: float = 30.0):
         # 延迟 import: 不渲染路径零开销, 且 render 模块不可用时不影响静态源
         from briefnexus.core.render import RenderAwareSession, RenderExecutor
         return RenderAwareSession(
-            s, RenderExecutor(default_timeout=render_timeout), timeout=render_timeout
+            s, RenderExecutor(default_timeout=render_timeout), timeout=render_timeout,
+            allow_private=allow_private,
         )
     return s
 
@@ -125,6 +128,8 @@ def cmd_run(max_age: int = 7, fmt: str = "json", use_llm: bool = False,
 
     # 2. 采集
     sources_cfg = (config or {}).get("sources", {}) or {}
+    # allow_private 由部署方的配置决定（库不预设），默认禁止访问回环/私网。
+    allow_private = bool((config or {}).get("allow_private", False))
     plain_sess = _sess()  # 非渲染源共享同一 plain Session(与现状一致)
     all_items = []
 
@@ -143,7 +148,8 @@ def cmd_run(max_age: int = 7, fmt: str = "json", use_llm: bool = False,
         try:
             src_cfg = sources_cfg.get(collector.source_name, {}) or {}
             # 严格布尔判定: 仅 render is True 走渲染, 其余一律 plain(与现状一致)
-            sess = _sess(render=True) if src_cfg.get("render") is True else plain_sess
+            sess = (_sess(render=True, allow_private=allow_private)
+                    if src_cfg.get("render") is True else plain_sess)
             items = collector.crawl(sess)
             # 跨天去重（标题 MD5）
             new_titles = dedup.filter_new([it.title for it in items])
@@ -263,7 +269,8 @@ def cmd_check(domain: str | None = None, timeout: float = 20.0, interval: float 
         cls = classes.get(name) or collector
         domains = ",".join(getattr(cls, "domains", []) or [])
         src_cfg = (config or {}).get("sources", {}).get(name, {}) or {}
-        sess = _sess(render=(src_cfg.get("render") is True))
+        sess = _sess(render=(src_cfg.get("render") is True),
+                     allow_private=bool((config or {}).get("allow_private", False)))
         start = time.monotonic()
         items, error = _crawl_once(collector, sess, timeout)
         duration = time.monotonic() - start

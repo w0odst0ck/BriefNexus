@@ -171,3 +171,83 @@ def test_ensure_safe_url_raises_on_unsafe():
 
 def test_ensure_safe_url_silent_on_public():
     ensure_safe_url("https://93.184.216.34/")
+
+
+def test_cookie_never_follows_cross_host_redirect(monkeypatch):
+    """self.cookies 是入口主机的凭证，跨域后绝不能再发给第三方。
+
+    A → B → B2：A→B 跨域不带 cookie（正确）；
+    B→B2 虽同站，但 cookie 属于 A，仍不能带——所以判定基准恒为入口主机。
+    """
+    from briefnexus.collectors.generic_url import GenericUrlCollector
+
+    # 三个域名都是虚构的，统一映射到公网 IP，避免被 DNS 失败规则拦下
+    monkeypatch.setattr(urlguard.socket, "getaddrinfo",
+                        lambda *a, **k: _PUBLIC_ADDRINFO)
+
+    hops = []
+
+    class _Resp:
+        def __init__(self, url, code, location=None):
+            self.url = url
+            self.status_code = code
+            self.headers = {"Location": location} if location else {}
+            self.encoding = "utf-8"
+            self.apparent_encoding = "utf-8"
+            self.text = "<html><body>" + "x" * 600 + "</body></html>"
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise RuntimeError(f"HTTP {self.status_code}")
+
+    class _Sess:
+        def get(self, url, **kw):
+            hops.append((url, kw.get("cookies")))
+            if url == "https://a.com/start":
+                return _Resp(url, 302, "https://b.com/mid")
+            if url == "https://b.com/mid":
+                return _Resp(url, 302, "https://b.com/final")
+            return _Resp(url, 200)
+
+    c = GenericUrlCollector(url="https://a.com/start")
+    c.cookies = {"sid": "secret"}
+    c._fetch_static(_Sess())
+
+    assert hops[1][1] is None, "跨域首跳不应带原站 cookie"
+    assert hops[2][1] is None, "跨域后续即使同站，也不得回填入口站 cookie"
+
+
+def test_cookie_follows_same_host_redirect(monkeypatch):
+    """同一主机内的重定向，cookie 应继续跟随。"""
+    from briefnexus.collectors.generic_url import GenericUrlCollector
+
+    monkeypatch.setattr(urlguard.socket, "getaddrinfo",
+                        lambda *a, **k: _PUBLIC_ADDRINFO)
+
+    hops = []
+
+    class _Resp:
+        def __init__(self, url, code, location=None):
+            self.url = url
+            self.status_code = code
+            self.headers = {"Location": location} if location else {}
+            self.encoding = "utf-8"
+            self.apparent_encoding = "utf-8"
+            self.text = "<html><body>" + "x" * 600 + "</body></html>"
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise RuntimeError(f"HTTP {self.status_code}")
+
+    class _Sess:
+        def get(self, url, **kw):
+            hops.append((url, kw.get("cookies")))
+            if url == "https://a.com/start":
+                return _Resp(url, 302, "https://a.com/mid")
+            return _Resp(url, 200)
+
+    c = GenericUrlCollector(url="https://a.com/start")
+    c.cookies = {"sid": "secret"}
+    c._fetch_static(_Sess())
+
+    assert hops[1][1] == {"sid": "secret"}, "同站重定向应继续带 cookie"

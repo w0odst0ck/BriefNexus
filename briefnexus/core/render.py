@@ -12,6 +12,7 @@
 `RenderAwareSession.get` 降级为静态 requests.get, 采集器自身 try/except
 再兜底为 [], 绝不中断 cmd_run/cmd_check 整体。
 """
+import inspect
 import json
 import logging
 import os
@@ -194,25 +195,57 @@ class RenderAwareSession:
     """
 
     def __init__(self, session: requests.Session, executor: RenderExecutor,
-                 timeout: float = 30.0, cookies: list[dict] | None = None):
+                 timeout: float = 30.0, cookies: list[dict] | None = None,
+                 allow_private: bool = False):
         self._session = session
         self._executor = executor
         self._timeout = timeout
         self._cookies = cookies  # 构造级默认, 可被 get(cookies=...) 覆盖
+        self._allow_private = bool(allow_private)  # 透传给浏览器层 SSRF 守卫
 
     def get(self, url: str, **kwargs):
         timeout = kwargs.pop("timeout", self._timeout)
         cookies = kwargs.pop("cookies", self._cookies)  # 逐请求覆盖 > 构造默认
-        if cookies:
-            result = self._executor.render(url, timeout=timeout, cookies=cookies)
-        else:  # cookies=None/[] → 2 参形式, 兼容既有 executor stub
-            result = self._executor.render(url, timeout=timeout)
+        allow_private = kwargs.pop("allow_private", self._allow_private)
+        render_kw = {"timeout": timeout}
+        # 前置探测签名：旧版/自定义 executor 可能只接受 (url, timeout)。
+        # 不能用 try/except TypeError 兜底，那会把 render 内部真实的 TypeError
+        # 一并吞掉并重跑一次渲染（副作用翻倍）。
+        if cookies and self._executor_accepts("cookies"):
+            render_kw["cookies"] = cookies
+        if self._executor_accepts("allow_private"):
+            render_kw["allow_private"] = allow_private
+        elif allow_private:
+            logger.warning("executor 不支持 allow_private，本次渲染仍按禁止私网处理: %s",
+                           type(self._executor).__name__)
+        result = self._executor.render(url, **render_kw)
         if result.ok and result.html:  # 渲染成功且非空
             return RenderedResponse(result)
         logger.warning("渲染失败(%s) → 降级静态抓取: %s", result.error, url)
         if cookies:  # 静态降级: list → requests cookie dict 透传
             kwargs["cookies"] = _to_requests_dict(cookies)
         return self._session.get(url, timeout=timeout, **kwargs)
+
+    def _executor_accepts(self, name: str) -> bool:
+        """executor.render 是否接受名为 name 的关键字参数。
+
+        用签名预检而非 try/except：后者会把 render 内部真实的 TypeError
+        一并吞掉并重跑一次渲染（副作用翻倍）。
+        """
+        cache_key = f"_accepts_{name}"
+        cached = getattr(self, cache_key, None)
+        if cached is not None:
+            return cached
+        try:
+            params = inspect.signature(self._executor.render).parameters
+            if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+                supported = True
+            else:
+                supported = name in params
+        except (TypeError, ValueError):    # 内建/不可内省 → 保守当作不支持
+            supported = False
+        setattr(self, cache_key, supported)
+        return supported
 
     def post(self, url: str, **kwargs):
         return self._session.post(url, **kwargs)
