@@ -128,8 +128,14 @@ def cmd_run(max_age: int = 7, fmt: str = "json", use_llm: bool = False,
     plain_sess = _sess()  # 非渲染源共享同一 plain Session(与现状一致)
     all_items = []
 
-    # 持久化去重
-    dedup = DedupStore()
+    # 持久化去重：存储路径由部署方通过环境变量决定，库本身不预设目录。
+    # 未设置 BN_DEDUP_PATH 时退化到内存模式（进程退出即丢，不写文件）。
+    dedup_path = os.environ.get("BN_DEDUP_PATH") or None
+    dedup = DedupStore(dedup_path)
+    if dedup_path:
+        logger.info("去重存储: %s", dedup_path)
+    else:
+        logger.info("去重存储: 内存模式（未设置 BN_DEDUP_PATH）")
     today = datetime.now(CST).strftime("%Y-%m-%d")
 
     for collector in collectors:

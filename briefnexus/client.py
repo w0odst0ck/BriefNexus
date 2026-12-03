@@ -17,6 +17,8 @@ from dataclasses import dataclass, field
 
 import requests
 
+from briefnexus.core.urlguard import is_safe_url
+
 DEFAULT_BASE = "http://127.0.0.1:9000"
 DEFAULT_TIMEOUT = 30.0
 URL_TIMEOUT = 90.0          # /v1/url 内部可能跑 CDP 渲染
@@ -115,9 +117,20 @@ class Client:
     # ---------- 一步到位 ----------
 
     def fetch(self, url: str, *, force_render: bool = False,
-              max_chars: int | None = None) -> Page:
-        """给网址，直接拿正文。不需要管 task_id。"""
+              max_chars: int | None = None,
+              allow_private: bool = False) -> Page:
+        """给网址，直接拿正文。不需要管 task_id。
+
+        allow_private: 允许回环/私有地址。Client 默认 base= 本机 :9000，
+            自托管场景要抓本服务内部页面时需显式传 True。
+        """
+        # 与进程内 fetch 同源防护：不让调用方借服务端去探内网/云元数据。
+        safe, reason = is_safe_url(url, allow_private=allow_private)
+        if not safe:
+            return Page(url=url, status="failed", error=f"URL 不安全：{reason}")
         body: dict = {"url": url, "force_render": bool(force_render)}
+        if allow_private:
+            body["allow_private"] = True
         if max_chars:
             body["max_chars"] = int(max_chars)
         d = self._post("/v1/url", body, timeout=URL_TIMEOUT)

@@ -64,15 +64,19 @@ class RenderExecutor:
         self.grace = grace  # subprocess 外层硬超时宽限(钳制 worker 清理时间)
 
     def render(self, url: str, timeout: float | None = None,
-               cookies: list[dict] | None = None) -> RenderResult:
+               cookies: list[dict] | None = None,
+               allow_private: bool = False) -> RenderResult:
         """渲染 URL → RenderResult。任何异常都不外抛。
 
         cookies: playwright context.add_cookies 格式的 cookie 列表(可选)。
         None 或 [] → 命令/调用与改动前逐字节一致(不追加标志、不读 stdin)。
         cookie 值经 stdin JSON 传给 worker(非 argv), 避免 `ps` 泄漏。
+        allow_private: 放行回环/私有地址（默认禁止，防 SSRF）。
         """
         t = float(timeout) if timeout is not None else float(self.default_timeout)
         cmd = [self.python, self.worker, url, "--timeout", f"{t:g}"]
+        if allow_private:
+            cmd.append("--allow-private")
         stdin_data = None
         if cookies:  # 非空才追加标志 + 走 stdin(无 argv 泄漏)
             cmd.append("--cookies-stdin")

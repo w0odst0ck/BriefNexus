@@ -665,3 +665,26 @@ def test_callback_no_redirect_follow(client, callback_server):
     assert t["status"] == "failed"
     assert t["error"] == "callback_failed"
     assert len(callback_server["state"].requests) == 4
+
+
+# ---------- /v1/url SSRF 防护 ----------
+
+def test_url_endpoint_rejects_internal_targets(client):
+    """回环/云元数据/私网/链路本地/非 HTTP 一律 400,不建任务、不发起抓取。"""
+    for url in (
+        "http://127.0.0.1:9000/v1/tasks/x",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://10.0.0.1/",
+        "http://192.168.1.1/",
+        "http://[::1]/",
+        "file:///etc/passwd",
+        "ftp://example.com/file",
+        "http:///path",
+    ):
+        r = client.post("/v1/url", json={"url": url})
+        assert r.status_code == 400, url
+        assert "不安全" in r.json()["detail"]
+
+
+def test_url_endpoint_missing_url_still_422(client):
+    assert client.post("/v1/url", json={}).status_code == 422

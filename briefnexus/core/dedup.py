@@ -1,11 +1,14 @@
-"""
-持久化去重存储 — 跨天跨运行的标题 MD5 跟踪
+"""持久化去重存储 — 跨天跨运行的标题 MD5 跟踪。
 
-存储: intel/output/.dedup_store.json
-格式: { "md5_hex": "first_seen_date", ... }
+存储格式: ``{ "md5_hex": "first_seen_date", ... }``
 
-清理: 自动清理超过 max_days 的旧记录
+存储路径完全由调用方决定：
+  - ``store_path=None`` → 纯内存模式，进程退出即丢，不写任何文件；
+  - ``store_path="..."`` → 持久化到该路径（目录不存在会自动创建）。
+
+清理：自动清理超过 ``max_days`` 的旧记录。
 """
+from __future__ import annotations
 
 import hashlib
 import json
@@ -20,32 +23,47 @@ MAX_DAYS = 30  # 保留 30 天去重历史
 
 
 class DedupStore:
-    """跨天去重存储"""
+    """跨天去重存储。
+
+    Args:
+        store_path: 持久化文件路径。``None`` 时只在内存中去重，不落盘。
+        max_days: 去重历史保留天数。
+    """
 
     def __init__(self, store_path: str | None = None, max_days: int = MAX_DAYS):
-        if store_path is None:
-            # 默认放在 output 目录下
-            base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-            store_path = os.path.join(base, "output", ".dedup_store.json")
         self.store_path = store_path
         self.max_days = max_days
-        self._data: dict = {}
+        self._data: dict[str, str] = {}
         self._load()
 
-    def _load(self):
-        """从文件加载去重记录"""
+    def _load(self) -> None:
+        """从文件加载去重记录；内存模式直接跳过。"""
+        if self.store_path is None:
+            return
         if os.path.exists(self.store_path):
             try:
-                with open(self.store_path, "r") as f:
-                    self._data = json.load(f)
-            except (OSError, json.JSONDecodeError) as e:
+                with open(self.store_path, encoding="utf-8") as f:
+                    loaded = json.load(f)
+                # 顶层必须是 dict，且值必须是字符串（日期）。
+                # `{"abc": 123}` 能过 dict 校验，但 cleanup() 里 `v >= cutoff_str`
+                # 会 TypeError，属于隐性数据损坏。
+                if not isinstance(loaded, dict):
+                    raise TypeError(f"顶层不是对象（{type(loaded).__name__}）")
+                bad = [k for k, v in loaded.items() if not isinstance(v, str)]
+                if bad:
+                    raise TypeError(f"{len(bad)} 条记录的日期不是字符串")
+                self._data = loaded
+            except (OSError, json.JSONDecodeError, TypeError, ValueError) as e:
                 logger.warning("去重存储加载失败，重置: %s", e)
                 self._data = {}
 
-    def save(self):
-        """持久化到文件"""
-        os.makedirs(os.path.dirname(self.store_path), exist_ok=True)
-        with open(self.store_path, "w") as f:
+    def save(self) -> None:
+        """持久化到文件；内存模式为空操作。"""
+        if self.store_path is None:
+            return
+        parent = os.path.dirname(os.path.abspath(self.store_path))
+        os.makedirs(parent, exist_ok=True)
+        with open(self.store_path, "w", encoding="utf-8") as f:
             json.dump(self._data, f, ensure_ascii=False, indent=2)
 
     def is_seen(self, title: str) -> bool:
@@ -53,13 +71,13 @@ class DedupStore:
         key = self._md5(title)
         return key in self._data
 
-    def mark_seen(self, title: str, date: str | None = None):
+    def mark_seen(self, title: str, date: str | None = None) -> None:
         """标记标题为已采集"""
         key = self._md5(title)
         if key not in self._data:
             self._data[key] = date or datetime.now(CST).strftime("%Y-%m-%d")
 
-    def mark_seen_batch(self, titles: list[str], date: str | None = None):
+    def mark_seen_batch(self, titles: list[str], date: str | None = None) -> None:
         """批量标记"""
         today = date or datetime.now(CST).strftime("%Y-%m-%d")
         for t in titles:
@@ -69,7 +87,7 @@ class DedupStore:
         """返回不在去重存储中的新标题"""
         return [t for t in titles if not self.is_seen(t)]
 
-    def cleanup(self):
+    def cleanup(self) -> None:
         """清理超过 max_days 的旧记录"""
         cutoff = datetime.now(CST) - timedelta(days=self.max_days)
         cutoff_str = cutoff.strftime("%Y-%m-%d")

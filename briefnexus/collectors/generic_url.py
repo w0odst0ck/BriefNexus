@@ -21,7 +21,7 @@ import logging
 import re
 import time
 from typing import ClassVar
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urljoin, urlparse, urlsplit
 
 import requests
 from bs4 import BeautifulSoup
@@ -34,6 +34,9 @@ logger = logging.getLogger("briefnexus.generic_url")
 MIN_STATIC_CHARS = 500
 # 单次抓取上限（字符数），防超大页面撑爆内存
 MAX_CHARS = 50_000
+# 手动跟重定向的上限（与 requests 默认一致）。每跳都要过 SSRF 校验，
+# 所以必须有硬上限，防止重定向链无限循环。
+MAX_REDIRECTS = 10
 # 提取链接上限
 MAX_LINKS = 200
 # 429 限流重试：退避指数 + 遵守 Retry-After，但不无限等
@@ -91,7 +94,8 @@ class GenericUrlCollector(BaseCollector):
     def __init__(self, url: str = "", force_render: bool = False,
                  max_chars: int = MAX_CHARS, include_links: bool = True,
                  include_images: bool = True, timeout: float = 20.0,
-                 max_age: int = 7, cookies: dict | None = None, **kwargs):
+                 max_age: int = 7, cookies: dict | None = None,
+                 allow_private: bool = False, **kwargs):
         super().__init__(max_age=max_age)
         self.url = (url or "").strip()
         self.force_render = bool(force_render)
@@ -100,6 +104,9 @@ class GenericUrlCollector(BaseCollector):
         self.include_images = bool(include_images)
         self.timeout = float(timeout)
         self.cookies = cookies or None   # 调用方注入，本类不存储不持久化
+        # 与 fetch() 同名参数：渲染路径的 SSRF 校验必须跟调用方意图一致，
+        # 否则 allow_private=True 的静态请求会在回落渲染时被误杀。
+        self.allow_private = bool(allow_private)
         self._http_error = 0        # 静态/渲染任一路径遇到的 HTTP 错误码（0=无）
         self._fail_reason = ""      # 失败原因（给上层/调用方看，不含敏感信息）
         self._retry_after = None    # 429 时服务端给的 Retry-After（秒）
@@ -201,12 +208,53 @@ class GenericUrlCollector(BaseCollector):
     # ---------- 抓取 ----------
 
     def _fetch_static(self, sess) -> tuple[str, int]:
+        """静态抓取。关闭自动重定向，逐跳校验后再跟——否则首跳公网 + 二跳内网
+        （302 Location: http://169.254.169.254/）就能绕过入口处的 SSRF 检查。"""
+        try:
+            from briefnexus.core.urlguard import is_safe_url
+        except ImportError as exc:                                  # pragma: no cover
+            # 安全边界上不能 fail-open：守卫不可用时就**不访问**目标
+            logger.error("SSRF 守卫不可用，拒绝抓取：%s", exc)
+            self._fail_reason = "SSRF 守卫不可用"
+            return "", 0
+
+        allow_private = getattr(self, "allow_private", False)
+        # 首跳校验（fetch() 里也做过，这里兜采集器被直接实例化的路径）
+        safe, reason = is_safe_url(self.url, allow_private=allow_private)
+        if not safe:
+            logger.warning("静态抓取拒绝（SSRF 防护）：%s — %s", reason, self.url[:80])
+            self._fail_reason = f"URL 不安全：{reason}"
+            return "", 0
+
         try:
             headers = {"User-Agent": DEFAULT_UA,
                        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                        "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"}
+            # 关自动重定向，手动逐跳校验
             r = sess.get(self.url, timeout=self.timeout, headers=headers,
-                         cookies=self.cookies)
+                         cookies=self.cookies, allow_redirects=False)
+            hops = 0
+            # 用状态码判重定向（不依赖 resp.is_redirect 属性，便于测试替身与不同实现）
+            while r.status_code in (301, 302, 303, 307, 308) and hops < MAX_REDIRECTS:
+                nxt = r.headers.get("Location", "")
+                nxt = requests.compat.urljoin(r.url, nxt) if nxt else ""
+                if not nxt:
+                    break
+                safe, reason = is_safe_url(nxt, allow_private=allow_private)
+                if not safe:
+                    logger.warning("重定向目标拒绝（SSRF 防护）：%s → %s", reason, nxt[:80])
+                    self._fail_reason = f"URL 不安全（重定向）：{reason}"
+                    self._http_error = 0
+                    return "", 0
+                hops += 1
+                # 跨域重定向时不得继续带原站 cookie（否则凭证会泄漏给第三方）
+                same_host = urlsplit(nxt).netloc == urlsplit(self.url).netloc
+                hop_cookies = self.cookies if same_host else None
+                r = sess.get(nxt, timeout=self.timeout, headers=headers,
+                             cookies=hop_cookies, allow_redirects=False)
+            if r.status_code in (301, 302, 303, 307, 308):
+                logger.warning("重定向次数超出上限（%d），放弃：%s", MAX_REDIRECTS, self.url[:80])
+                return "", 0
             r.raise_for_status()
             # 部分中文站声明错误编码，用 apparent_encoding 兜底
             if not r.encoding or r.encoding.lower() in ("iso-8859-1", "ascii"):
@@ -226,7 +274,22 @@ class GenericUrlCollector(BaseCollector):
             return "", 0
 
     def _fetch_render(self) -> str:
-        """CDP 渲染。失败返回空串（绝不抛异常）。"""
+        """CDP 渲染。失败返回空串（绝不抛异常）。
+
+        ⚠️ 这里必须再做一次 SSRF 校验：渲染器会带着浏览器直接访问 url，
+        ``fetch(url, force_render=True)`` 或静态抓取回落都能绕开 fetcher 层的守卫。
+        校验放在真正发起请求之前，拒绝时按「抓取失败」返回空串。
+        """
+        try:
+            from briefnexus.core.urlguard import is_safe_url
+        except ImportError as e:
+            logger.warning("urlguard 不可用：%s", e)
+            return ""
+        safe, reason = is_safe_url(self.url, allow_private=getattr(self, "allow_private", False))
+        if not safe:
+            logger.warning("渲染拒绝（SSRF 防护）：%s — %s", reason, self.url[:80])
+            self._http_error = 0
+            return ""
         try:
             from briefnexus.core.render import RenderExecutor
         except ImportError as e:
@@ -234,7 +297,8 @@ class GenericUrlCollector(BaseCollector):
             return ""
         try:
             ex = RenderExecutor(default_timeout=max(30.0, self.timeout))
-            result = ex.render(self.url, cookies=self._render_cookies())
+            result = ex.render(self.url, cookies=self._render_cookies(),
+                               allow_private=getattr(self, "allow_private", False))
             if result.ok and result.html:
                 # 渲染也会拿到 4xx/5xx 的错误页（如 404 提示），只判 ok 会把
                 # 「页面不存在」当成抓取成功返回给调用方。

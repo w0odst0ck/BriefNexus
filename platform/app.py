@@ -37,6 +37,7 @@ from platform import config, delivery, scheduler
 from platform import memory_store as store
 from platform.scheduler import Scheduler
 
+from briefnexus.core.urlguard import is_safe_url
 from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
@@ -371,14 +372,19 @@ def create_app(cfg: dict | None = None, scheduler_opts: dict | None = None) -> F
         url = (payload.get("url") or "").strip()
         if not url:
             raise HTTPException(status_code=422, detail="缺必填字段 url")
-        if not url.startswith(("http://", "https://")):
-            raise HTTPException(status_code=422, detail="url 必须以 http:// 或 https:// 开头")
+        # SSRF 防护：与库层同源，回环/私有/链路本地/非 HTTP(S)/无主机名一律 400。
+        # allow_private 需显式开启（默认 False）：自托管部署要抓本机/内网时才传。
+        allow_private = bool(payload.get("allow_private", False))
+        safe, reason = is_safe_url(url, allow_private=allow_private)
+        if not safe:
+            raise HTTPException(status_code=400, detail=f"URL 不安全：{reason}")
 
         params = {
             "url": url,
             "force_render": bool(payload.get("force_render", False)),
             "include_links": bool(payload.get("include_links", True)),
             "include_images": bool(payload.get("include_images", True)),
+            "allow_private": allow_private,
         }
         if payload.get("max_chars"):
             params["max_chars"] = int(payload["max_chars"])
