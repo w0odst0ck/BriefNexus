@@ -26,6 +26,7 @@ from briefnexus.antiblock.browser import (
     ensure_display,
     launch_args_default,
 )
+from briefnexus.antiblock.credpool import CredentialPool
 from briefnexus.antiblock.credstate import (
     CredState,
     action_hint,
@@ -79,6 +80,7 @@ __all__ = [
     "AntiblockMemory",
     "BlockLayer",
     "CredState",
+    "CredentialPool",
     "PageResult",
     "PersistentBrowser",
     "ProxyPool",
