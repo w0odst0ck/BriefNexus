@@ -165,6 +165,34 @@ class AntiblockMemory:
     # 继续累计要用）。
     _INTERNAL_FIELDS = frozenset({"pending_risk_factor"})
 
+    def forget(self, key: str) -> bool:
+        """删除该 key 的学习状态（人工确认「它其实没问题」时用）。
+
+        没有记忆的 key 视为已忘记，返回 ``False``；删除成功后按
+        ``auto_save`` 设置决定是否落盘。
+        """
+        with self._lock:
+            if self._keys.pop(key, None) is None:
+                return False
+            if self.auto_save:
+                self._save_locked()
+            return True
+
+    def forget_many(self, keys: list[str]) -> int:
+        """批量删除：**一次**删除、**一次**落盘，返回实际删除条数。
+
+        比循环调用 ``forget()`` 好：后者每次都 save，I/O 放大且中途失败会
+        留下半清除状态。
+        """
+        with self._lock:
+            removed = 0
+            for key in keys:
+                if self._keys.pop(key, None) is not None:
+                    removed += 1
+            if removed and self.auto_save:
+                self._save_locked()
+            return removed
+
     def get_state(self, key: str) -> dict:
         """读该 key 的学习状态。不存在返回 ``{}``（返回的是深拷贝）。
 
@@ -293,13 +321,21 @@ class AntiblockMemory:
     def save(self) -> None:
         """落盘（原子写：临时文件 + ``os.replace``）。"""
         with self._lock:
-            if self.path is None:
-                return
-            payload = {
-                "version": _STORAGE_VERSION,
-                "keys": copy.deepcopy(self._keys),
-            }
-            self._write_atomic(payload)
+            self._save_locked()
+
+    def _save_locked(self) -> None:
+        """落盘的实现体；调用方必须已持有 ``_lock``。
+
+        存在的理由：save() 会拿锁，而持锁路径（如 forget）再调
+        save() 会死锁（普通 Lock 不可重入）——这些路径改用本方法。
+        """
+        if self.path is None:
+            return
+        payload = {
+            "version": _STORAGE_VERSION,
+            "keys": copy.deepcopy(self._keys),
+        }
+        self._write_atomic(payload)
 
     def load(self) -> None:
         """从文件恢复（文件不存在/损坏 → 空状态，不抛异常）。"""

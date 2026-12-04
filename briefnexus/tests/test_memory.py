@@ -238,3 +238,39 @@ def test_autosave_swallows_serialization_failure(tmp_path):
     # 显式 save 才抛
     with pytest.raises(TypeError):
         mem.save()
+
+
+def test_forget_autosave_no_deadlock(tmp_path):
+    """forget 走 auto_save 分支不得死锁（普通 Lock 不可重入）。
+
+    历史 bug：forget 持锁后调 save()（save 又拿同一把锁）→ 死锁挂死。
+    修复后持锁路径改用 _save_locked。
+    """
+    import threading
+
+    from briefnexus.antiblock import AntiblockMemory
+
+    mem = AntiblockMemory(path=str(tmp_path / "m.json"))
+    mem.penalize("k")
+    mem.save()
+
+    done = threading.Event()
+    err: list = []
+
+    def _forget():
+        try:
+            assert mem.forget("k") is True
+            assert mem.forget_many(["k", "nope"]) == 0
+            done.set()
+        except Exception as e:
+            err.append(e)
+            done.set()
+
+    t = threading.Thread(target=_forget, daemon=True)
+    t.start()
+    t.join(timeout=5)          # 死锁时 5 秒内完不成
+    assert done.is_set(), "forget 死锁（auto_save 分支重入锁挂死）"
+    assert not err
+    # 落盘后 k 确实没了
+    disk = json.loads((tmp_path / "m.json").read_text(encoding="utf-8"))
+    assert "k" not in disk["keys"]
