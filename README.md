@@ -48,6 +48,8 @@ print(v.layer, v.suggestion, v.retryable)
 | Module | Import |
 |---|---|
 | `throttle` | `Throttle` |
+| `memory` | `AntiblockMemory`, `attach_memory` |
+| `spread` | `SpreadTask`, `plan_spread` |
 | `retry` | `RetryPolicy` |
 | `useragent` | `UserAgentPool` |
 | `proxy` | `ProxyPool` |

@@ -35,9 +35,16 @@ from briefnexus.antiblock.diagnose import (
     diagnose_html,
     diagnose_response,
 )
+from briefnexus.antiblock.memory import AntiblockMemory, attach_memory
 from briefnexus.antiblock.proxy import ProxyPool
 from briefnexus.antiblock.retry import RetryableError, RetryPolicy, with_retry
 from briefnexus.antiblock.session import SessionFactory, ThrottledSession
+from briefnexus.antiblock.spread import (
+    SpreadSlot,
+    SpreadTask,
+    plan_spread,
+    slots_for_hour,
+)
 from briefnexus.antiblock.stealth import (
     STEALTH_JS,
     StealthProfile,
@@ -54,6 +61,7 @@ __all__ = [
     "DEFAULT_AGENTS",
     "FINGERPRINT_MARKERS",
     "STEALTH_JS",
+    "AntiblockMemory",
     "BlockLayer",
     "PageResult",
     "PersistentBrowser",
@@ -61,6 +69,8 @@ __all__ = [
     "RetryPolicy",
     "RetryableError",
     "SessionFactory",
+    "SpreadSlot",
+    "SpreadTask",
     "StealthProfile",
     "Throttle",
     "ThrottledSession",
@@ -69,11 +79,14 @@ __all__ = [
     "apply_context_options",
     "apply_launch_args",
     "apply_stealth",
+    "attach_memory",
     "build_stealth_js",
     "diagnose_exception",
     "diagnose_html",
     "diagnose_response",
     "ensure_display",
     "launch_args_default",
+    "plan_spread",
+    "slots_for_hour",
     "with_retry",
 ]

@@ -26,7 +26,10 @@ import random
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from briefnexus.antiblock.memory import AntiblockMemory
 
 
 @dataclass
@@ -44,6 +47,11 @@ class _KeyState:
 
 
 class Throttle:
+    # 惩罚倍率上限（与 AntiblockMemory 的 _MAX_PENALTY 对齐；
+    # getattr(self, "_max_penalty", ...) 在本类从未设置该属性，恒取 16.0，
+    # 以前靠巧合一致，现在显式声明）
+    _PENALTY_CAP = 16.0
+
     """按 key 隔离的节流器（key 通常是域名）。"""
 
     def __init__(
@@ -51,6 +59,7 @@ class Throttle:
         min_interval: float = 1.0,
         jitter: float = 0.0,
         max_interval: float | None = None,
+        memory: AntiblockMemory | None = None,
     ):
         if min_interval < 0:
             raise ValueError("min_interval 不能为负")
@@ -67,6 +76,26 @@ class Throttle:
         self._states: dict[str, _KeyState] = {}
         # 独立的随机源：避免和调用方全局 random 状态互相干扰（也便于测试复现）。
         self._rng = random.Random()
+        # 可选的持久化记忆：None 时行为与旧版完全一致。
+        self._memory: AntiblockMemory | None = None
+        if memory is not None:
+            self._attach_memory(memory)
+
+    def _attach_memory(self, memory: AntiblockMemory) -> None:
+        """挂载记忆并播种已有惩罚倍率；由 ``memory.attach_memory`` 调用。
+
+        播种时以 Throttle 自己的上限为淮：memory 里的旧值可能超过本实例
+        的 `_max_penalty`（比如换了更保守的上限后重启），不钳制会让历史
+        记忆绕过当前约束，直接把间隔拉到天上去。
+        """
+        with self._lock:
+            self._memory = memory
+            capped = self._PENALTY_CAP
+            for key, learned_state in memory.states().items():
+                learned = learned_state.get("penalty")
+                if isinstance(learned, (int, float)) and not isinstance(learned, bool):
+                    state = self._state_locked(key)
+                    state.penalty = min(max(1.0, float(learned)), capped)
 
     def _state_locked(self, key: str) -> _KeyState:
         """取（或创建）key 的状态；调用方必须已持有 _lock。"""
@@ -117,15 +146,24 @@ class Throttle:
         """
         with self._lock:
             state = self._state_locked(key)
-            capped = getattr(self, "_max_penalty", 16.0)
-            state.penalty = min(state.penalty * factor, capped)
+            capped = self._PENALTY_CAP
+            if self._memory is not None:
+                # memory 挂载后以它为准：跨运行学到的倍率直接生效，不重复相乘。
+                state.penalty = self._memory.penalize(key, factor)
+                if state.penalty > capped:
+                    state.penalty = self._memory._set_penalty(key, capped)
+            else:
+                state.penalty = min(state.penalty * factor, capped)
             return state.penalty
 
     def reward(self, key: str, factor: float = 0.5) -> float:
         """成功请求：惩罚倍率向下回落（不低于 1.0），返回新倍率。"""
         with self._lock:
             state = self._state_locked(key)
-            state.penalty = max(state.penalty * factor, 1.0)
+            if self._memory is not None:
+                state.penalty = self._memory.reward(key, factor)
+            else:
+                state.penalty = max(state.penalty * factor, 1.0)
             return state.penalty
 
     def penalty_of(self, key: str) -> float:
