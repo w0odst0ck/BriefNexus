@@ -43,6 +43,13 @@ from briefnexus.antiblock.diagnose import (
     diagnose_response,
 )
 from briefnexus.antiblock.memory import AntiblockMemory, attach_memory
+from briefnexus.antiblock.probe import (
+    PROBE_KEY_PREFIX,
+    attach_probe_throttle,
+    due_probes,
+    probe_key,
+    probe_schedule,
+)
 from briefnexus.antiblock.proxy import ProxyPool
 from briefnexus.antiblock.retry import RetryableError, RetryPolicy, with_retry
 from briefnexus.antiblock.session import SessionFactory, ThrottledSession
@@ -67,6 +74,7 @@ __all__ = [
     "CHALLENGE_MARKERS",
     "DEFAULT_AGENTS",
     "FINGERPRINT_MARKERS",
+    "PROBE_KEY_PREFIX",
     "STEALTH_JS",
     "AntiblockMemory",
     "BlockLayer",
@@ -89,14 +97,18 @@ __all__ = [
     "apply_launch_args",
     "apply_stealth",
     "attach_memory",
+    "attach_probe_throttle",
     "build_stealth_js",
     "diagnose_exception",
     "diagnose_html",
     "diagnose_response",
+    "due_probes",
     "ensure_display",
     "launch_args_default",
     "next_state",
     "plan_spread",
+    "probe_key",
+    "probe_schedule",
     "slots_for_hour",
     "speed_of",
     "state_from_memory",
