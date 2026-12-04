@@ -15,7 +15,10 @@
 
     throttle.penalize("example.com")      # 倍率会同步进 memory 并落盘
     throttle.reward("example.com")
-    memory.record_risk("example.com", {"layer": "request", "status": 429})
+    # record_risk 只记证据（进 risk_events 供复盘），不推动惩罚——
+    # 惩罚信号已经由上面的 penalize 表达，同一事件别两条路径都调。
+    memory.record_risk("example.com", {"layer": "request", "status": 429,
+                                       "note": "已被 throttle.penalize 处理"})
 
 设计取舍：
     - 站点无关：key 由调用方传入，本模块不知道它是域名还是别的什么。
@@ -158,13 +161,21 @@ class AntiblockMemory:
     # 查询
     # ------------------------------------------------------------------
 
+    # 防抖中间态字段：对外 API（get_state）不暴露，落盘保留（重启后
+    # 继续累计要用）。
+    _INTERNAL_FIELDS = frozenset({"pending_risk_factor"})
+
     def get_state(self, key: str) -> dict:
-        """读该 key 的学习状态。不存在返回 ``{}``（返回的是深拷贝）。"""
+        """读该 key 的学习状态。不存在返回 ``{}``（返回的是深拷贝）。
+
+        防抖中间态（如 pending factor）不出现在返回里——那是实现细节。
+        """
         with self._lock:
             state = self._keys.get(key)
             if state is None:
                 return {}
-            return copy.deepcopy(state)
+            public = {k: v for k, v in state.items() if k not in self._INTERNAL_FIELDS}
+            return copy.deepcopy(public)
 
     def keys(self) -> list[str]:
         """当前有记录的 key 列表（快照，按插入顺序）。"""
@@ -230,10 +241,9 @@ class AntiblockMemory:
             interval = event.get("interval")
             if _is_number(interval):
                 state["learned_interval"] = float(interval)
-            # 防抖模式下 record_risk 也是风险信号；旧模式只记事件不改惩罚。
-            if not self.single_strike_mode:
-                self._push_risk_locked(state)
-
+            # record_risk 只记证据（事件日志），**不推动风险 streak**：
+            # 惩罚信号走 penalize（Throttle 挂载后自动同步）。若这里也累计，
+            # 同一次 429 被 penalize + record_risk 各记一次，惩罚升级快一倍。
             self._autosave_locked()
 
     def penalize(self, key: str, factor: float = 2.0) -> float:
@@ -241,6 +251,8 @@ class AntiblockMemory:
 
         ``single_strike_mode=True``：一次即乘（旧行为）。
         默认：风险侧防抖，连续 ``risk_threshold`` 次风险信号才升一档。
+        防抖模式下 ``factor`` 被**记入待生效值**：达到阈值那一档用最新
+        传入的 factor（而非默默回退到 2.0）。
         """
         if factor <= 0:
             raise ValueError("factor 必须为正")
@@ -335,9 +347,15 @@ class AntiblockMemory:
         state["success_streak"] = 0
         streak = _streak_value(state.get("risk_streak")) + 1
         if streak >= self.risk_threshold:
-            state["penalty"] = min(float(state["penalty"]) * factor, _MAX_PENALTY)
+            # 升档用调用方最新传入的 factor（存 pending，避免前几次的
+            # factor 被默默丢弃）：防抖模式下 factor 只在升档那一次生效。
+            effective = float(state.get("pending_risk_factor") or factor)
+            state["penalty"] = min(float(state["penalty"]) * effective, _MAX_PENALTY)
             # 清零后重新累计：下一个 threshold 次风险才会再升一档。
             streak = 0
+            state.pop("pending_risk_factor", None)
+        else:
+            state["pending_risk_factor"] = factor
         state["risk_streak"] = streak
         return float(state["penalty"])
 

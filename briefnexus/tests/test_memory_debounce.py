@@ -136,16 +136,22 @@ def test_risk_and_success_streaks_are_independent():
     assert memory.success_streak("k") == 0
 
 
-def test_record_risk_breaks_success_streak():
-    """一次 record_risk 就把 success_streak 清零。"""
+def test_record_risk_is_pure_evidence():
+    """record_risk 只记证据：不动 streak、不清 success、不推惩罚。
+
+    惩罚信号的唯一入口是 penalize——否则同一 429 被两条路径各记一次
+    （Throttle 挂载的调用方默认就会 penalize + record_risk），阈值形同虚设。
+    """
     memory = AntiblockMemory()
     memory.reward("k")
     memory.reward("k")
     assert memory.success_streak("k") == 2
 
     memory.record_risk("k", {"layer": "request", "status": 429})
-    assert memory.success_streak("k") == 0
-    assert memory.risk_streak("k") == 1
+    assert memory.success_streak("k") == 2, "证据不应打断成功连续性"
+    assert memory.risk_streak("k") == 0, "证据不应累计风险 streak"
+    assert memory.get_state("k")["penalty"] == 1.0
+    assert len(memory.get_state("k")["risk_events"]) == 1, "证据照常记录"
 
 
 def test_reward_breaks_risk_streak():
@@ -164,23 +170,16 @@ def test_reward_breaks_risk_streak():
 # ----------------------------------------------------------------------
 
 
-def test_record_risk_is_debounced_but_events_always_recorded():
-    """record_risk 走风险侧防抖，risk_events 逐条保留（证据不受防抖影响）。"""
+def test_record_risk_events_always_recorded_no_penalty():
+    """连记 N 条风险证据也不升惩罚（惩罚入口只有 penalize）。"""
     memory = AntiblockMemory()
 
-    for index in range(2):
+    for index in range(5):
         memory.record_risk("k", {"note": index})
 
     state = memory.get_state("k")
-    assert state["penalty"] == 1.0
-    assert state["risk_streak"] == 2
-    assert [event["note"] for event in state["risk_events"]] == [0, 1]
-
-    memory.record_risk("k", {"note": 2})
-    state = memory.get_state("k")
-    assert state["penalty"] == 2.0
-    assert state["risk_streak"] == 0
-    assert [event["note"] for event in state["risk_events"]] == [0, 1, 2]
+    assert state["penalty"] == 1.0, "证据不该推惩罚"
+    assert [e["note"] for e in state["risk_events"]] == [0, 1, 2, 3, 4]
 
 
 # ----------------------------------------------------------------------
@@ -344,3 +343,30 @@ def test_attach_memory_wires_debounce_chain():
     assert throttle.penalize("k") == 2.0
     assert throttle.penalize("k") == 4.0
     assert memory.risk_streak("k") == 0
+
+def test_record_risk_does_not_double_count():
+    """同一 429 走 penalize + record_risk 两条路径，惩罚只升一档。
+
+    历史坑：record_risk 也推 streak 时，Throttle 挂载 memory 的调用方
+    （penalize 一次 + record_risk 记事件一次）会把 risk_threshold=3 实际
+    变成 1.5 次就升档。
+    """
+    from briefnexus.antiblock import AntiblockMemory
+
+    m = AntiblockMemory(path=None)          # risk_threshold=3
+    for _ in range(3):
+        m.penalize("k")                     # 惩罚信号
+        m.record_risk("k", {"status": 429}) # 证据记录（不推动 streak）
+    assert m.get_state("k")["penalty"] == 2.0, "双重计数了"
+    assert len(m.get_state("k")["risk_events"]) == 3, "证据应照常记录"
+
+
+def test_pending_factor_honored_on_threshold():
+    """防抖模式下 factor 传入最新值在升档时生效，不被默默换成 2.0。"""
+    from briefnexus.antiblock import AntiblockMemory
+
+    m = AntiblockMemory(path=None)          # risk_threshold=3
+    m.penalize("k", 4.0)                    # 前两次不升档，factor 记入 pending
+    m.penalize("k", 4.0)
+    v = m.penalize("k", 4.0)                # 第 3 次升档
+    assert v == 4.0, f"factor 被忽略，期望 4.0 实际 {v}"
