@@ -58,7 +58,7 @@ class SECEdgarCollector(BaseCollector):
         items = []
         try:
             # SEC 要求专用 User-Agent + Host 头。**不能 update 到共享 session**：
-            # 同一个 Session 会被多个采集器复用（cli.py 全程共用一个 plain_sess），
+            # 同一个 Session 会被多个采集器复用（调用方通常全程共用一个会话），
             # 改 headers 后 Host: www.sec.gov 会污染后续所有请求。改为按请求传。
             r = sess.get(SEC_ATOM, timeout=30, headers=SEC_HEADERS)
             r.raise_for_status()

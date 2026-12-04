@@ -1,7 +1,4 @@
-"""去重存储测试 — 内存模式 / 持久化 / 清理 / CLI 环境变量接线。"""
-import contextlib
-import io
-
+"""去重存储测试 — 内存模式 / 持久化 / 清理 / 路径由调用方决定（不读环境变量）。"""
 from briefnexus.core.dedup import DedupStore
 
 # ---------- 内存模式 ----------
@@ -59,66 +56,16 @@ def test_cleanup_removes_old_entries():
     assert store.is_seen("fresh") is True
 
 
-# ---------- CLI 接线：路径来自 BN_DEDUP_PATH ----------
+# ---------- 库不读环境变量：路径完全由调用方决定 ----------
 
-class _FakeCollector:
-    source_name = "stub"
-    display_name = "stub"
+def test_store_path_not_read_from_env(monkeypatch, tmp_path):
+    """DedupStore 自己不解析 BN_DEDUP_PATH —— 接线留给调用方。"""
+    monkeypatch.setenv("BN_DEDUP_PATH", str(tmp_path / "dedup.json"))
+    store = DedupStore()
 
-    def crawl(self, sess):
-        return []
+    assert store.store_path is None
+    assert store.is_seen("标题") is False
 
-
-class _FakeDedup:
-    def __init__(self, store_path=None, max_days=30):
-        self.store_path = store_path
-
-    def filter_new(self, titles):
-        return titles
-
-    def mark_seen_batch(self, titles, date=None):
-        pass
-
-    def save(self):
-        pass
-
-    def cleanup(self):
-        pass
-
-
-def _run_cli_with_env(monkeypatch, tmp_path, env_value):
-    from briefnexus import cli
-
-    captured = {}
-
-    def fake_dedup(store_path=None, max_days=30):
-        captured["path"] = store_path
-        return _FakeDedup(store_path, max_days)
-
-    monkeypatch.setattr(cli, "DedupStore", fake_dedup)
-    monkeypatch.setattr(cli, "_load_config", lambda *a, **k: {})
-    monkeypatch.setattr(cli, "instantiate_collectors", lambda *a, **k: [_FakeCollector()])
-    monkeypatch.setattr(cli, "classify", lambda items: None)
-    monkeypatch.setattr(cli, "build_report", lambda *a, **k: "{}")
-    monkeypatch.setattr(cli, "time", type("T", (), {"sleep": staticmethod(lambda s: None)}))
-
-    if env_value is None:
-        monkeypatch.delenv("BN_DEDUP_PATH", raising=False)
-    else:
-        monkeypatch.setenv("BN_DEDUP_PATH", env_value)
-
-    with contextlib.redirect_stdout(io.StringIO()):
-        cli.cmd_run(output_dir=str(tmp_path))
-
-    return captured
-
-
-def test_cli_reads_dedup_path_from_env(monkeypatch, tmp_path):
-    target = str(tmp_path / "dedup.json")
-    captured = _run_cli_with_env(monkeypatch, tmp_path, target)
-    assert captured["path"] == target
-
-
-def test_cli_defaults_to_memory_when_env_unset(monkeypatch, tmp_path):
-    captured = _run_cli_with_env(monkeypatch, tmp_path, None)
-    assert captured["path"] is None
+    store.mark_seen("标题")
+    store.save()                    # 内存模式 save() 仍是空操作
+    assert list(tmp_path.iterdir()) == []

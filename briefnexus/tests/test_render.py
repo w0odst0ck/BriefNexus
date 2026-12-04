@@ -4,22 +4,17 @@
   T1-T7   RenderExecutor 各路径归一化(ok/超时/缺浏览器/worker error JSON/坏 JSON/空 HTML/超时覆盖)
   T8-T10  RenderAwareSession: 渲染成功 / 降级静态 / post 透传
   T11     RenderedResponse duck typing(text/content/encoding/url/ok/headers/json/raise_for_status)
-  T12-T13 cli._sess(render=False/True) 返回类型
-  T14-T19 cmd_run/cmd_check 逐源 render 标志解析 + 渲染失败不中断整体
+  T12-T13 SessionFactory 产物: plain → requests.Session, 包装后 → RenderAwareSession
   T20     采集器接口(正常提取 / 反爬空壳 / 网络失败 → [])
 """
-import contextlib
-import io
 import json
 import subprocess
-import tempfile
 import unittest
 from unittest import mock
 
 import requests
 
-from briefnexus import cli
-from briefnexus.core.base import BaseCollector, NewsItem
+from briefnexus.antiblock import SessionFactory
 from briefnexus.core.render import (
     RenderAwareSession,
     RenderedResponse,
@@ -56,68 +51,6 @@ class _FakeExecutor:
     def render(self, url, timeout=None):
         self.calls.append((url, timeout))
         return self.result
-
-
-class _FakeSess:
-    """cli._sess 的替身: 按 render 标志返回可辨识对象"""
-
-    def __init__(self, render=False, render_timeout=30.0, allow_private=False):
-        self.render = render
-        self.render_timeout = render_timeout
-        self.allow_private = allow_private
-
-    def __repr__(self):  # 便于断言失败时定位
-        return f"_FakeSess(render={self.render})"
-
-
-class _RecCollector(BaseCollector):
-    """记录收到的 sess 的 stub 采集器"""
-
-    def __init__(self, source_name, n_items=0):
-        super().__init__(max_age=7)
-        self.source_name = source_name
-        self.display_name = source_name
-        self.n_items = n_items
-        self.seen = None
-
-    def crawl(self, sess):
-        self.seen = sess
-        return [NewsItem(title=f"{self.source_name} {i}",
-                         url=f"http://stub/{self.source_name}/{i}")
-                for i in range(self.n_items)]
-
-
-class _BoomCollector(BaseCollector):
-    """crawl 抛任意异常的 stub(模拟渲染源彻底失败)"""
-
-    source_name = "stub_boom"
-    display_name = "Stub Boom"
-
-    def crawl(self, sess):
-        raise RuntimeError("render boom")
-
-
-class _FakeDedup:
-    """cmd_run 的去重替身: filter_new 全放行, 其余 no-op"""
-
-    def filter_new(self, titles):
-        return titles
-
-    def mark_seen_batch(self, titles, day):
-        pass
-
-    def save(self):
-        pass
-
-    def cleanup(self):
-        pass
-
-
-def _run_check(*args, **kwargs):
-    buf = io.StringIO()
-    with contextlib.redirect_stdout(buf):
-        code = cli.cmd_check(*args, **kwargs)
-    return code, buf.getvalue()
 
 
 class _FakeResp:
@@ -316,132 +249,23 @@ class RenderedResponseTest(unittest.TestCase):
             r404.raise_for_status()
 
 
-# ---------- T12-T19: cli 集成 ----------
+# ---------- T12-T13: SessionFactory 产物 ----------
 
-class CliRenderFlagTest(unittest.TestCase):
-
-    def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
-        self.tmp = self._tmp.name
+class SessionConstructionTest(unittest.TestCase):
 
     def test_plain_session_when_render_false(self):
-        """T12: _sess(render=False) → 裸 requests.Session(非包装)"""
-        sess = cli._sess()
+        """T12: SessionFactory().build() → requests.Session(非渲染包装)"""
+        sess = SessionFactory().build()
         self.assertIsInstance(sess, requests.Session)
         self.assertNotIsInstance(sess, RenderAwareSession)
 
-    def test_render_session_when_render_true(self):
-        """T13: _sess(render=True) → RenderAwareSession"""
-        sess = cli._sess(render=True)
+    def test_render_session_wraps_plain_session(self):
+        """T13: 渲染路径 = RenderAwareSession 包一层 SessionFactory 产物"""
+        inner = SessionFactory().build()
+        sess = RenderAwareSession(inner, RenderExecutor())
         self.assertIsInstance(sess, RenderAwareSession)
-
-    def _patch_run_env(self, instances, config):
-        """cmd_run 公共 patch: 注册表 + _sess + 去重/分类/报告 + sleep"""
-        return (
-            mock.patch("briefnexus.cli.instantiate_collectors", return_value=instances),
-            mock.patch("briefnexus.cli._sess", side_effect=_FakeSess),
-            mock.patch("briefnexus.cli.DedupStore", return_value=_FakeDedup()),
-            mock.patch("briefnexus.cli.classify"),
-            mock.patch("briefnexus.cli.build_report", return_value="{}"),
-            mock.patch("briefnexus.cli.time.sleep"),
-        )
-
-    def test_cmd_run_render_source_gets_render_session(self):
-        """T14: render 源收到 render=True 的 sess, 非 render 源收到 plain sess"""
-        render_c = _RecCollector("stub_render")
-        plain_c = _RecCollector("stub_plain")
-        config = {"sources": {"stub_render": {"render": True}, "stub_plain": {}}}
-        with contextlib.ExitStack() as stack:
-            stack.enter_context(mock.patch("briefnexus.cli._load_config", return_value=config))
-            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
-            for p in self._patch_run_env([render_c, plain_c], config):
-                stack.enter_context(p)
-            cli.cmd_run(output_dir=self.tmp)
-
-        self.assertEqual(render_c.seen.render, True)
-        self.assertEqual(plain_c.seen.render, False)
-
-    def test_cmd_check_render_flag_lookup(self):
-        """T15: cmd_check 按 source_name 解析 render 标志"""
-        render_c = _RecCollector("stub_render")
-        classes = {"stub_render": type(render_c)}
-        config = {"sources": {"stub_render": {"render": True}}}
-        with mock.patch("briefnexus.cli._load_config", return_value=config), \
-             mock.patch("briefnexus.cli.get_collector_classes", return_value=classes), \
-             mock.patch("briefnexus.cli.instantiate_collectors", return_value=[render_c]), \
-             mock.patch("briefnexus.cli._sess", side_effect=_FakeSess):
-            code, _ = _run_check(timeout=5, interval=0, output_dir=self.tmp)
-
-        self.assertEqual(code, 0)
-        self.assertEqual(render_c.seen.render, True)
-
-    def test_default_no_render_flag(self):
-        """T16: 源无 render 键 → 不渲染(plain sess)"""
-        c = _RecCollector("stub_ok")
-        classes = {"stub_ok": type(c)}
-        config = {"sources": {"stub_ok": {"enabled": True}}}
-        with mock.patch("briefnexus.cli._load_config", return_value=config), \
-             mock.patch("briefnexus.cli.get_collector_classes", return_value=classes), \
-             mock.patch("briefnexus.cli.instantiate_collectors", return_value=[c]), \
-             mock.patch("briefnexus.cli._sess", side_effect=_FakeSess):
-            code, _ = _run_check(timeout=5, interval=0, output_dir=self.tmp)
-
-        self.assertEqual(code, 0)
-        self.assertEqual(c.seen.render, False)
-
-    def test_config_render_false_explicit(self):
-        """T17: render:false → plain sess"""
-        c = _RecCollector("stub_ok")
-        classes = {"stub_ok": type(c)}
-        config = {"sources": {"stub_ok": {"render": False}}}
-        with mock.patch("briefnexus.cli._load_config", return_value=config), \
-             mock.patch("briefnexus.cli.get_collector_classes", return_value=classes), \
-             mock.patch("briefnexus.cli.instantiate_collectors", return_value=[c]), \
-             mock.patch("briefnexus.cli._sess", side_effect=_FakeSess):
-            code, _ = _run_check(timeout=5, interval=0, output_dir=self.tmp)
-
-        self.assertEqual(code, 0)
-        self.assertEqual(c.seen.render, False)
-
-    def test_config_render_flag_nonbool(self):
-        """T18: render:"true"/1/"false" → 一律 fail-closed 不渲染"""
-        for bad in ("true", 1, "false"):
-            c = _RecCollector("stub_ok")
-            classes = {"stub_ok": type(c)}
-            config = {"sources": {"stub_ok": {"render": bad}}}
-            with mock.patch("briefnexus.cli._load_config", return_value=config), \
-                 mock.patch("briefnexus.cli.get_collector_classes", return_value=classes), \
-                 mock.patch("briefnexus.cli.instantiate_collectors", return_value=[c]), \
-                 mock.patch("briefnexus.cli._sess", side_effect=_FakeSess):
-                code, _ = _run_check(timeout=5, interval=0, output_dir=self.tmp)
-
-            self.assertEqual(code, 0, f"render={bad!r} 不应导致失败")
-            self.assertEqual(c.seen.render, False, f"render={bad!r} 应 fail-closed")
-
-    def test_cmd_run_single_source_render_failure_does_not_abort(self):
-        """T19: 渲染失败源 + 正常源并存, 正常源仍产出, 整体不中断"""
-        boom = _BoomCollector()
-        ok_c = _RecCollector("stub_ok", n_items=2)
-        config = {"sources": {"stub_boom": {"render": True}, "stub_ok": {}}}
-        with contextlib.ExitStack() as stack:
-            stack.enter_context(mock.patch("briefnexus.cli._load_config", return_value=config))
-            stack.enter_context(mock.patch("briefnexus.cli.instantiate_collectors",
-                                           return_value=[boom, ok_c]))
-            stack.enter_context(mock.patch("briefnexus.cli._sess", side_effect=_FakeSess))
-            stack.enter_context(mock.patch("briefnexus.cli.DedupStore",
-                                           return_value=_FakeDedup()))
-            stack.enter_context(mock.patch("briefnexus.cli.classify"))
-            m_br = stack.enter_context(
-                mock.patch("briefnexus.cli.build_report", return_value="{}")
-            )
-            stack.enter_context(mock.patch("briefnexus.cli.time.sleep"))
-            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
-            cli.cmd_run(output_dir=self.tmp)
-
-        # 正常源 2 条仍进入最终报告; 渲染失败源被 try/except 兜住
-        items = m_br.call_args.args[0]
-        self.assertEqual([it.title for it in items], ["stub_ok 0", "stub_ok 1"])
+        self.assertIs(sess._session, inner)
+        self.assertIsInstance(sess._session, requests.Session)
 
 
 if __name__ == "__main__":
