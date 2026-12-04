@@ -26,6 +26,13 @@ from briefnexus.antiblock.browser import (
     ensure_display,
     launch_args_default,
 )
+from briefnexus.antiblock.credstate import (
+    CredState,
+    action_hint,
+    next_state,
+    speed_of,
+    state_from_memory,
+)
 from briefnexus.antiblock.diagnose import (
     CHALLENGE_MARKERS,
     FINGERPRINT_MARKERS,
@@ -63,6 +70,7 @@ __all__ = [
     "STEALTH_JS",
     "AntiblockMemory",
     "BlockLayer",
+    "CredState",
     "PageResult",
     "PersistentBrowser",
     "ProxyPool",
@@ -76,6 +84,7 @@ __all__ = [
     "ThrottledSession",
     "UserAgentPool",
     "Verdict",
+    "action_hint",
     "apply_context_options",
     "apply_launch_args",
     "apply_stealth",
@@ -86,7 +95,10 @@ __all__ = [
     "diagnose_response",
     "ensure_display",
     "launch_args_default",
+    "next_state",
     "plan_spread",
     "slots_for_hour",
+    "speed_of",
+    "state_from_memory",
     "with_retry",
 ]
