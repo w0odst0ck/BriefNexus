@@ -11,7 +11,7 @@ from briefnexus.antiblock import AntiblockMemory, Throttle, attach_memory
 
 def test_pure_memory_mode_writes_nothing(tmp_path):
     """path=None → 纯内存：save() 也不应产生任何文件。"""
-    memory = AntiblockMemory()
+    memory = AntiblockMemory(single_strike_mode=True)
     memory.penalize("example.com")
     memory.record_risk("example.com", {"layer": "request", "status": 429})
     memory.save()
@@ -23,7 +23,7 @@ def test_pure_memory_mode_writes_nothing(tmp_path):
 def test_penalty_survives_restart(tmp_path):
     """penalize → 落盘 → 重新构造（模拟重启）后倍率保留。"""
     path = tmp_path / "nested" / "antiblock.json"
-    memory = AntiblockMemory(str(path))
+    memory = AntiblockMemory(str(path), single_strike_mode=True)
     memory.penalize("example.com")
     memory.record_risk("example.com", {"layer": "request", "status": 429})
     assert path.exists()
@@ -33,13 +33,13 @@ def test_penalty_survives_restart(tmp_path):
     assert payload["keys"]["example.com"]["penalty"] == 2.0
     assert payload["keys"]["example.com"]["risk_events"]
 
-    restarted = AntiblockMemory(str(path))
+    restarted = AntiblockMemory(str(path), single_strike_mode=True)
     state = restarted.get_state("example.com")
     assert state["penalty"] == 2.0
     assert state["last_risk_at"] is not None
 
     # 显式 load() 同样能恢复（构造期自动 load 之外的路径）。
-    restarted = AntiblockMemory(str(path), auto_save=False)
+    restarted = AntiblockMemory(str(path), auto_save=False, single_strike_mode=True)
     restarted.penalize("other.com")  # 仅内存，不落盘
     restarted.load()
     assert restarted.get_state("other.com") == {}
@@ -51,7 +51,7 @@ def test_corrupt_file_loads_as_empty(tmp_path):
     path = tmp_path / "broken.json"
     path.write_text("{ this is not json", encoding="utf-8")
 
-    memory = AntiblockMemory(str(path))
+    memory = AntiblockMemory(str(path), single_strike_mode=True)
     assert memory.get_state("example.com") == {}
 
     memory.load()
@@ -62,14 +62,16 @@ def test_corrupt_file_loads_as_empty(tmp_path):
 
 
 def test_missing_file_loads_as_empty(tmp_path):
-    memory = AntiblockMemory(str(tmp_path / "does-not-exist.json"))
+    memory = AntiblockMemory(str(tmp_path / "does-not-exist.json"), single_strike_mode=True)
     assert memory.get_state("any") == {}
     memory.load()
     assert memory.get_state("any") == {}
 
 
 def test_events_are_capped_dropping_oldest(tmp_path):
-    memory = AntiblockMemory(str(tmp_path / "m.json"), max_events_per_key=3)
+    memory = AntiblockMemory(
+        str(tmp_path / "m.json"), max_events_per_key=3, single_strike_mode=True
+    )
     for index in range(5):
         memory.record_risk("k", {"note": f"e{index}"})
 
@@ -78,7 +80,7 @@ def test_events_are_capped_dropping_oldest(tmp_path):
 
 
 def test_events_stored_verbatim_and_interval_learned():
-    memory = AntiblockMemory()
+    memory = AntiblockMemory(single_strike_mode=True)
     event = {"layer": "request", "status": 429, "nested": {"a": 1}, "interval": 87.5}
     memory.record_risk("k", event)
 
@@ -92,11 +94,11 @@ def test_events_stored_verbatim_and_interval_learned():
 
 def test_record_risk_requires_dict():
     with pytest.raises(TypeError):
-        AntiblockMemory().record_risk("k", ["not", "a", "dict"])
+        AntiblockMemory(single_strike_mode=True).record_risk("k", ["not", "a", "dict"])
 
 
 def test_get_state_returns_isolated_copy():
-    memory = AntiblockMemory()
+    memory = AntiblockMemory(single_strike_mode=True)
     memory.record_risk("k", {"note": "x"})
     snapshot = memory.get_state("k")
     snapshot["penalty"] = 999.0
@@ -108,17 +110,17 @@ def test_get_state_returns_isolated_copy():
 
 def test_auto_save_false_defers_write(tmp_path):
     path = tmp_path / "m.json"
-    memory = AntiblockMemory(str(path), auto_save=False)
+    memory = AntiblockMemory(str(path), auto_save=False, single_strike_mode=True)
     memory.penalize("k")
     assert not path.exists()
 
     memory.save()
     assert path.exists()
-    assert AntiblockMemory(str(path)).get_state("k")["penalty"] == 2.0
+    assert AntiblockMemory(str(path), single_strike_mode=True).get_state("k")["penalty"] == 2.0
 
 
 def test_penalty_and_reward_direction():
-    memory = AntiblockMemory()
+    memory = AntiblockMemory(single_strike_mode=True)
     assert memory.penalize("k") == 2.0
     assert memory.penalize("k", 3.0) == 6.0
     assert memory.reward("k") == 3.0
@@ -133,7 +135,7 @@ def test_penalty_and_reward_direction():
 
 
 def test_memory_is_thread_safe():
-    memory = AntiblockMemory(max_events_per_key=50)
+    memory = AntiblockMemory(max_events_per_key=50, single_strike_mode=True)
     errors: list[BaseException] = []
 
     def worker(index: int) -> None:
@@ -166,7 +168,7 @@ def test_throttle_without_memory_keeps_old_behaviour():
 
 
 def test_attach_memory_syncs_penalize_and_reward():
-    memory = AntiblockMemory()
+    memory = AntiblockMemory(single_strike_mode=True)
     throttle = Throttle(min_interval=0.0)
     attach_memory(throttle, memory)
 
@@ -184,7 +186,7 @@ def test_attach_memory_syncs_penalize_and_reward():
 
 def test_throttle_constructor_seeds_learned_penalty():
     """重启后挂载：throttle 直接继承上次的惩罚倍率，而不是从 1.0 开始。"""
-    memory = AntiblockMemory()
+    memory = AntiblockMemory(single_strike_mode=True)
     memory.penalize("k")  # 2.0
     memory.penalize("k")  # 4.0
 
@@ -198,11 +200,11 @@ def test_throttle_constructor_seeds_learned_penalty():
 
 def test_attached_memory_persists_across_restart(tmp_path):
     path = tmp_path / "m.json"
-    memory = AntiblockMemory(str(path))
+    memory = AntiblockMemory(str(path), single_strike_mode=True)
     throttle = Throttle(min_interval=0.0, memory=memory)
     throttle.penalize("example.com")
 
-    restarted = AntiblockMemory(str(path))
+    restarted = AntiblockMemory(str(path), single_strike_mode=True)
     assert restarted.get_state("example.com")["penalty"] == 2.0
 
 
@@ -210,7 +212,7 @@ def test_record_risk_rejects_non_serializable_event(tmp_path):
     """不可 JSON 化的 event 必须在入口拒收，不能拖死后续 save/autosave。"""
     from briefnexus.antiblock import AntiblockMemory
 
-    mem = AntiblockMemory(path=str(tmp_path / "m.json"))
+    mem = AntiblockMemory(path=str(tmp_path / "m.json"), single_strike_mode=True)
     import datetime as _dt
 
     with pytest.raises(ValueError, match="不可 JSON 序列化"):
@@ -226,7 +228,7 @@ def test_autosave_swallows_serialization_failure(tmp_path):
     """绕过 record_risk 直接塞坏值时，autosave 也不炸（显式 save 才抛）。"""
     from briefnexus.antiblock import AntiblockMemory
 
-    mem = AntiblockMemory(path=str(tmp_path / "m.json"))
+    mem = AntiblockMemory(path=str(tmp_path / "m.json"), single_strike_mode=True)
     with mem._lock:
         mem._keys["k"] = {"penalty": 2.0, "success_streak": 0,
                             "learned_interval": None, "last_risk_at": None,
