@@ -54,6 +54,12 @@ from briefnexus.antiblock.probe import (
 from briefnexus.antiblock.proxy import ProxyPool
 from briefnexus.antiblock.retry import RetryableError, RetryPolicy, with_retry
 from briefnexus.antiblock.session import SessionFactory, ThrottledSession
+from briefnexus.antiblock.session_pool import (
+    BrowserSessionPool,
+    ManagedSession,
+    SessionHealth,
+    keepalive_schedule,
+)
 from briefnexus.antiblock.spread import (
     SpreadSlot,
     SpreadTask,
@@ -79,14 +85,17 @@ __all__ = [
     "STEALTH_JS",
     "AntiblockMemory",
     "BlockLayer",
+    "BrowserSessionPool",
     "CredState",
     "CredentialPool",
+    "ManagedSession",
     "PageResult",
     "PersistentBrowser",
     "ProxyPool",
     "RetryPolicy",
     "RetryableError",
     "SessionFactory",
+    "SessionHealth",
     "SpreadSlot",
     "SpreadTask",
     "StealthProfile",
@@ -106,6 +115,7 @@ __all__ = [
     "diagnose_response",
     "due_probes",
     "ensure_display",
+    "keepalive_schedule",
     "launch_args_default",
     "next_state",
     "plan_spread",
