@@ -6,7 +6,14 @@ from briefnexus import BaseCollector, NewsItem
 
 
 def test_version():
-    assert briefnexus.__version__ == "2.0.0"
+    """版本号必须与 pyproject 一致（发版时两处同改，漏一处这里就红）。"""
+    from pathlib import Path
+
+    import tomllib
+
+    pyproject = Path(__file__).resolve().parents[2] / "pyproject.toml"
+    declared = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"]
+    assert briefnexus.__version__ == declared
 
 
 def test_public_api_importable():

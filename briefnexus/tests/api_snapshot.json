@@ -1,0 +1,110 @@
+{
+  "APICollector": {
+    "kind": "class",
+    "signature": "(self, max_age: int = 7, **overrides)"
+  },
+  "AntiblockMemory": {
+    "kind": "class",
+    "signature": "(self, path: 'str | None' = None, max_events_per_key: 'int' = 200, auto_save: 'bool' = True, risk_threshold: 'int' = 3, recover_threshold: 'int' = 3, single_strike_mode: 'bool' = False)"
+  },
+  "BaseCollector": {
+    "kind": "class",
+    "signature": "(self, max_age: int = 7)"
+  },
+  "BlockLayer": {
+    "kind": "class",
+    "signature": "(self, *args, **kwds)"
+  },
+  "CST": {
+    "kind": "value",
+    "signature": ""
+  },
+  "Client": {
+    "kind": "class",
+    "signature": "(self, base: 'str' = 'http://127.0.0.1:9000', timeout: 'float' = 30.0, session: 'requests.Session | None' = None)"
+  },
+  "CredState": {
+    "kind": "class",
+    "signature": "(self, *args, **kwds)"
+  },
+  "CredentialPool": {
+    "kind": "class",
+    "signature": "(self) -> 'None'"
+  },
+  "NewsItem": {
+    "kind": "class",
+    "signature": "(self, title: str, url: str, summary: str = '', date_obj: datetime.datetime | None = None, source: str = '', domain: str = '', sector: str = '', type: str = 'news', raw_data: dict | None = None) -> None"
+  },
+  "PageResult": {
+    "kind": "class",
+    "signature": "(self, url: 'str', title: 'str', text: 'str', html: 'str', status: 'int', elapsed_s: 'float', error: 'str' = '') -> None"
+  },
+  "PersistentBrowser": {
+    "kind": "class",
+    "signature": "(self, profile_dir: 'str | Path', *, user_agent: 'str | None' = None, locale: 'str' = 'zh-CN', timezone_id: 'str' = 'Asia/Shanghai', viewport: 'tuple[int, int]' = (1920, 1080), headless: 'bool' = False, stealth: 'bool' = True, launch_args: 'list[str] | None' = None, timeout_s: 'float' = 60.0)"
+  },
+  "RenderExecutor": {
+    "kind": "class",
+    "signature": "(self, python: str | None = None, worker: str | None = None, default_timeout: float = 30.0, grace: float = 10.0)"
+  },
+  "RenderResult": {
+    "kind": "class",
+    "signature": "(self, ok: bool = False, html: str = '', final_url: str = '', status_code: int = 0, error: str = '') -> None"
+  },
+  "Throttle": {
+    "kind": "class",
+    "signature": "(self, min_interval: 'float' = 1.0, jitter: 'float' = 0.0, max_interval: 'float | None' = None, memory: 'AntiblockMemory | None' = None)"
+  },
+  "attach_memory": {
+    "kind": "function",
+    "signature": "(throttle: 'Throttle', memory: 'AntiblockMemory') -> 'None'"
+  },
+  "diagnose_exception": {
+    "kind": "function",
+    "signature": "(exc: 'Exception') -> 'Verdict'"
+  },
+  "diagnose_html": {
+    "kind": "function",
+    "signature": "(html: 'str', status: 'int' = 200, extra_markers=None) -> 'Verdict'"
+  },
+  "diagnose_response": {
+    "kind": "function",
+    "signature": "(resp, extra_markers=None) -> 'Verdict'"
+  },
+  "ensure_display": {
+    "kind": "function",
+    "signature": "() -> 'tuple[bool, str]'"
+  },
+  "fetch": {
+    "kind": "function",
+    "signature": "(url: 'str', *, force_render: 'bool' = False, max_chars: 'int' = 50000, timeout: 'float' = 20.0, session: 'requests.Session | None' = None, cookies: 'dict | list | None' = None, headers: 'dict | None' = None, user_agent: 'str | None' = None, proxy: 'str | None' = None, allow_private: 'bool' = False) -> 'Document'"
+  },
+  "get_collector_classes": {
+    "kind": "function",
+    "signature": "(config: dict | None = None, domains: str | None = None) -> dict"
+  },
+  "instantiate_collectors": {
+    "kind": "function",
+    "signature": "(config: dict | None = None, domains: str | None = None) -> list"
+  },
+  "next_state": {
+    "kind": "function",
+    "signature": "(current: 'CredState', *, risk_streak: 'int' = 0, success_streak: 'int' = 0, expired: 'bool' = False, renew_started: 'bool' = False, renew_succeeded: 'bool | None' = None, manual_abandon: 'bool' = False) -> 'CredState'"
+  },
+  "probe_key": {
+    "kind": "function",
+    "signature": "(host: 'str') -> 'str'"
+  },
+  "register": {
+    "kind": "function",
+    "signature": "(name: str | None = None)"
+  },
+  "speed_of": {
+    "kind": "function",
+    "signature": "(state: 'CredState') -> 'float'"
+  },
+  "state_from_memory": {
+    "kind": "function",
+    "signature": "(mem: 'Any', key: 'str', *, expired: 'bool' = False) -> 'CredState'"
+  }
+}
