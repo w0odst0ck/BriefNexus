@@ -141,6 +141,24 @@ def _block_times(
     return times
 
 
+def _even_picks(total: int, need: int) -> list[int]:
+    """从 total 个候选位置等距挑 need 个下标（升序）。
+
+    等距抽样保证任务覆盖整个窗口而不是堆在开头；need >= total 时全取。
+    """
+    if need <= 0 or total <= 0:
+        return []
+    if need >= total:
+        return list(range(total))
+    step = total / need
+    picks: list[int] = []
+    for i in range(need):
+        idx = min(int(i * step + step / 2), total - 1)
+        if not picks or idx > picks[-1]:
+            picks.append(idx)
+    return picks
+
+
 def _day_positions(
     rng: random.Random,
     day_start_ts: float,
@@ -257,14 +275,23 @@ def plan_spread(
             # 起点当天只排起点之后的时间。
             positions = [item for item in positions if item >= start_ts - 1e-9]
 
-        index = 0
-        while pending and index < len(positions):
-            task = pending[0]
-            cost = _slot_cost(task.weight)
-            if index + cost > len(positions):
+        # 任务数通常远少于候选时刻数。若直接从头取，任务全挤在窗口开头
+        # （实测 12 个任务全落 08:04-15:32，晚间完全空档），失去摊平意义。
+        # 改为等距抽样铺满整个窗口，再按时间顺序分配任务。
+        need = 0
+        for _task in pending:
+            need += _slot_cost(_task.weight)
+        picks = _even_picks(len(positions), need)
+        if not picks:
+            break
+
+        cursor = 0
+        for _task in list(pending):
+            cost = _slot_cost(_task.weight)
+            if cursor + cost > len(picks):
                 break
-            slots.append(SpreadSlot(task_id=task.task_id, at=positions[index]))
-            index += cost
+            slots.append(SpreadSlot(task_id=_task.task_id, at=positions[picks[cursor]]))
+            cursor += cost
             pending.pop(0)
         if not pending:
             break

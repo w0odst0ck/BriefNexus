@@ -173,7 +173,7 @@ class CDPDriver:
                 if page and page.get("webSocketDebuggerUrl"):
                     return cls(port, page["webSocketDebuggerUrl"], None)
                 last_error = "没有可用的 page 目标"
-            except Exception as exc:      # noqa: BLE001 - 浏览器还没起好
+            except Exception as exc:
                 last_error = str(exc)
             time.sleep(0.4)
         raise RuntimeError(f"连不上 CDP 端点 {host}:{port}（{last_error}）")

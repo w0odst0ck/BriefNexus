@@ -32,7 +32,7 @@
 from briefnexus.core.base import CST, BaseCollector, NewsItem
 from briefnexus.core.render import RenderExecutor, RenderResult
 
-__version__ = "2.5.1"
+__version__ = "2.5.2"
 
 # 公开接口清单（唯一权威）。
 #

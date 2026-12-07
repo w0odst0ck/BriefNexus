@@ -143,3 +143,25 @@ def test_non_positive_weight_raises():
         plan_spread([SpreadTask("bad", weight=0)], start_at=START)
     with pytest.raises(ValueError):
         plan_spread([SpreadTask("bad", weight=-1)], start_at=START)
+
+
+def test_slots_span_whole_window_not_crowded_at_start():
+    """回归：任务不得全挤在窗口开头（实测曾全落 08-15，晚间空档）。"""
+    slots = plan_spread(_tasks(12), start_at=START, seed=7)
+    assert len(slots) == 12
+    hours = [_local(slot).hour for slot in slots]
+    assert max(hours) >= 19, f"最晚任务应落在傍晚之后，实际 {max(hours)} 点：{hours}"
+    assert min(hours) <= 11, f"最早任务不应晚于上午，实际 {min(hours)} 点：{hours}"
+
+
+def test_even_picks_covers_range():
+    """_even_picks 抽样必须铺满下标区间。"""
+    from briefnexus.antiblock.spread import _even_picks
+
+    picks = _even_picks(22, 12)
+    assert len(picks) == 12
+    assert picks[0] <= 2
+    assert picks[-1] >= 18
+    assert picks == sorted(picks)
+    assert _even_picks(5, 9) == list(range(5))
+    assert _even_picks(5, 0) == []
