@@ -32,7 +32,7 @@
 from briefnexus.core.base import CST, BaseCollector, NewsItem
 from briefnexus.core.render import RenderExecutor, RenderResult
 
-__version__ = "2.3.0"
+__version__ = "2.4.0"
 
 # 公开接口清单（唯一权威）。
 #
@@ -47,6 +47,8 @@ __all__ = [
     "AntiblockMemory",
     "BaseCollector",
     "BlockLayer",
+    "CDPDriver",
+    "CDPResult",
     "Clearance",
     "Client",
     "CredState",
@@ -72,6 +74,7 @@ __all__ = [
     "ensure_clearance",
     "ensure_display",
     "fetch",
+    "find_chrome",
     "get_collector_classes",
     "instantiate_collectors",
     "looks_challenged",
@@ -92,6 +95,7 @@ __all__ = [
 from briefnexus import collectors as _collectors  # noqa: F401
 
 _ANTIBLOCK_EXPORTS = frozenset({
+    "CDPDriver", "CDPResult", "find_chrome",
     "Clearance", "DownloadResult", "browser_download",
     "browser_download_all", "clearance_store_path", "ensure_clearance",
     "looks_challenged", "obtain_clearance", "probe_clearance",

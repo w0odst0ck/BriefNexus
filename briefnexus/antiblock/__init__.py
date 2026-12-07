@@ -26,6 +26,7 @@ from briefnexus.antiblock.browser import (
     ensure_display,
     launch_args_default,
 )
+from briefnexus.antiblock.cdp import CDPDriver, CDPResult, find_chrome
 from briefnexus.antiblock.clearance import (
     Clearance,
     looks_challenged,
@@ -111,6 +112,8 @@ __all__ = [
     "AntiblockMemory",
     "BlockLayer",
     "BrowserSessionPool",
+    "CDPDriver",
+    "CDPResult",
     "Clearance",
     "CredState",
     "CredentialPool",
@@ -146,6 +149,7 @@ __all__ = [
     "due_probes",
     "ensure_clearance",
     "ensure_display",
+    "find_chrome",
     "keepalive_schedule",
     "launch_args_default",
     "looks_challenged",

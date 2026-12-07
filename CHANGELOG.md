@@ -2,6 +2,18 @@
 
 版本规则：新增符号升 minor，删除 / 改名 / 改签名升 major（旧符号保留一个版本弃用）。
 
+## 2.4.0
+
+新增最小 CDP 驱动 `CDPDriver`：只发 `Page.navigate` / `Runtime.evaluate`，
+不 enable 任何 CDP 域、不订阅事件、启动参数里没有 `--enable-automation`。
+
+为什么需要它（实测）：某些站点会检测 CDP 域被启用（Playwright 一 attach 就 enable 
+Runtime/Network/Log/DOM），并把页面导航到 `about:blank`，表现为白屏。
+同一浏览器、同一 IP，换成不 enable 域的最小客户端即可正常渲染。
+
+同时导出 `find_chrome`（自动找 Chrome/Chromium）与 `CDPResult`；
+新增依赖 `websockets`（只用作命令传输）。
+
 ## 2.3.0
 
 新增两个能力，用来对付「浏览器才能过、HTTP 客户端过不了」的站点：

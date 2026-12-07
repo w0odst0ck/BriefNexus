@@ -15,6 +15,14 @@
     "kind": "class",
     "signature": "(self, *args, **kwds)"
   },
+  "CDPDriver": {
+    "kind": "class",
+    "signature": "(self, port: 'int', ws_url: 'str', proc: 'subprocess.Popen | None')"
+  },
+  "CDPResult": {
+    "kind": "class",
+    "signature": "(self, ok: 'bool', value: 'object' = None, error: 'str' = '') -> None"
+  },
   "CST": {
     "kind": "value",
     "signature": ""
@@ -118,6 +126,10 @@
   "fetch": {
     "kind": "function",
     "signature": "(url: 'str', *, force_render: 'bool' = False, max_chars: 'int' = 50000, timeout: 'float' = 20.0, session: 'requests.Session | None' = None, cookies: 'dict | list | None' = None, headers: 'dict | None' = None, user_agent: 'str | None' = None, proxy: 'str | None' = None, allow_private: 'bool' = False) -> 'Document'"
+  },
+  "find_chrome": {
+    "kind": "function",
+    "signature": "(explicit: 'str | Path | None' = None) -> 'str'"
   },
   "get_collector_classes": {
     "kind": "function",

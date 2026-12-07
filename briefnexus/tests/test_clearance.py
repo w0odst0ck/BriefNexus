@@ -70,9 +70,9 @@ def test_looks_challenged_extra_markers():
 
 
 def _clearance(**kw):
-    base = dict(domain="example.com",
-                cookies=[{"name": "cf_clearance", "value": "abc", "expires": time.time() + 3600}],
-                user_agent="UA/1.0", obtained_at=time.time(), expires_at=time.time() + 3600)
+    base = {"domain": "example.com",
+              "cookies": [{"name": "cf_clearance", "value": "abc", "expires": time.time() + 3600}],
+              "user_agent": "UA/1.0", "obtained_at": time.time(), "expires_at": time.time() + 3600}
     base.update(kw)
     return cl.Clearance(**base)
 
