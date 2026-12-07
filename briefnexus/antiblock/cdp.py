@@ -155,6 +155,29 @@ class CDPDriver:
             raise RuntimeError("CDP 端点未就绪（浏览器没起来或端口被占）")
         return cls(use_port, ws_url, proc)
 
+    @classmethod
+    def connect(cls, port: int = 9222, *, host: str = "127.0.0.1",
+                timeout_s: float = 15.0) -> CDPDriver:
+        """连接已经在运行的浏览器（不启动新进程）。
+
+        用途：常驻一个浏览器窗口，多次采集都复用它——既不会反复弹窗口，
+        也不会每次都变成一台「新设备」。proc=None 保证 close() 只关 websocket，
+        不会杀掉这个共享浏览器。
+        """
+        deadline = time.monotonic() + timeout_s
+        last_error = ""
+        while time.monotonic() < deadline:
+            try:
+                pages = _http_json(port, "/json/list", timeout=2)
+                page = next((t for t in pages if t.get("type") == "page"), None)
+                if page and page.get("webSocketDebuggerUrl"):
+                    return cls(port, page["webSocketDebuggerUrl"], None)
+                last_error = "没有可用的 page 目标"
+            except Exception as exc:      # noqa: BLE001 - 浏览器还没起好
+                last_error = str(exc)
+            time.sleep(0.4)
+        raise RuntimeError(f"连不上 CDP 端点 {host}:{port}（{last_error}）")
+
     def __enter__(self) -> CDPDriver:  # noqa: PYI034 - 需兼容 py3.10
         return self
 
