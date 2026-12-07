@@ -2,8 +2,6 @@
 
 反爬标准库：抓取、渲染、节流、凭证池、会话池、探活、四层诊断。
 
-只提供能力，不提供常驻服务。想跑 HTTP 接口自己包一层即可。
-
 ## 安装
 
 ```bash
@@ -42,7 +40,7 @@ print(doc.title, len(doc.text), doc.method)   # method: static | render
 | 想摊开在一天里慢慢采 | `plan_spread` + `slots_for_hour` |
 
 ```python
-from briefnexus import Throttle, PersistentBrowser, diagnose_response
+from briefnexus import BlockLayer, PersistentBrowser, Throttle, diagnose_response
 
 throttle = Throttle(min_interval=5.0, jitter=2.0)
 throttle.wait("example.com")          # 距上次请求至少 5s + 0~2s 抖动
@@ -54,7 +52,7 @@ with PersistentBrowser("~/.profiles/example") as browser:
         print(verdict.reason, verdict.suggestion)
 ```
 
-以上都从包根直接导入：`from briefnexus import ...`（惰性加载，没装 playwright 也能 import）。
+以上都从包根直接导入：`from briefnexus import ...`。
 
 ## 写采集器
 
@@ -93,13 +91,7 @@ sources/
 | 删除 / 改名 / 改签名 | major（2.x → 3.0），旧符号保留一个版本弃用 |
 | `__all__` 之外的东西 | 随时可能变，不要依赖 |
 
-接口由快照测试锁住（`briefnexus/tests/test_public_api.py` + `api_snapshot.json`）：
-符号名或签名一变测试就红，改动必须同时升版本、更新基线与 `CHANGELOG.md`。
-
-## 已归档
-
-原来的 FastAPI 服务端（任务队列 + 调度器 + HTTP API + Docker）已移到 [`archive/`](archive/README.md)。
-它不再维护、也不在 PyPI 包里，需要时还能照着跑起来。
+接口由快照测试锁住：符号名或签名一变测试就红，改动必须同时升版本并更新 `CHANGELOG.md`。
 
 ## 限制
 
@@ -114,10 +106,8 @@ sources/
 ```bash
 git clone https://github.com/w0odst0ck/BriefNexus.git && cd BriefNexus
 uv venv && uv pip install -e ".[dev,render]"
-cd /tmp && pytest /path/to/BriefNexus/briefnexus/tests -q   # 勿在仓库根跑
+pytest briefnexus/tests -q
 ```
-
-`archive/` 里有历史服务端代码与配置，测试同样保留在 `archive/platform/tests/`。
 
 ## License
 
