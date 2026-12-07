@@ -203,7 +203,7 @@ def _iter_collector_files(root: str):
     """递归列出 root 下的采集器 .py（跳过 _ 前缀的文件与目录）。
 
     为什么递归：一个源一个目录时，源多了才不至于把几十个文件堆在一个扁平目录里。
-    _ 前缀是「不是采集器」的约定：_jobs/（该源的作业脚本）、__init__.py 都会被跳过。
+    _ 前缀是「不是采集器」的约定：_tools/（该源的工具脚本）、__init__.py 都会被跳过。
     """
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(d for d in dirnames if not d.startswith("_"))
@@ -223,7 +223,7 @@ def load_extra_collectors(cfg: dict | None = None):
     目录约定（便于一源一目录）::
 
         <extra_dir>/<源名>/<采集器>.py        ← 会被挂载
-        <extra_dir>/<源名>/_jobs/*.py         ← 跳过（该源的作业脚本）
+        <extra_dir>/<源名>/_tools/*.py        ← 跳过（该源的工具脚本）
     """
     cfg = cfg if cfg is not None else get_config()
     loaded: dict[str, str] = {}

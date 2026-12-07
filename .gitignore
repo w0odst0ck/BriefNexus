@@ -51,3 +51,7 @@ briefnexus.egg-info/
 # 只给自己的临时内容
 notes/
 TODO*
+
+# 构建产物（uv build / setuptools）
+dist/
+build/
