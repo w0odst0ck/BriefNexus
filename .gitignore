@@ -20,10 +20,10 @@ briefnexus/data/
 *.swp
 *.swo
 
-# 业务挂载配置片段（public 仓不入库：含本地路径/业务目录，见 README 采集器分流规则）
-platform/config.d/00_*.yaml
-platform/config.d/10_*.yaml
-platform/config.d/*_ext_*.yaml
+# 服务端挂载配置片段（已归档；含本地绝对路径，不入库）
+archive/platform/config.d/00_*.yaml
+archive/platform/config.d/10_*.yaml
+archive/platform/config.d/*_ext_*.yaml
 *~
 .DS_Store
 

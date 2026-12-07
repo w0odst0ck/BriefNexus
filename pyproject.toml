@@ -49,3 +49,5 @@ exclude = ["briefnexus.tests*", "tests*"]
 [tool.ruff]
 target-version = "py310"
 line-length = 100
+# archive/ 是归档的服务端代码：不再维护，不参与 lint
+extend-exclude = ["archive"]

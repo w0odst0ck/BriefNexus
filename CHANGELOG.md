@@ -5,6 +5,12 @@
 接口的权威定义是 `briefnexus/__init__.py` 的 `__all__`；它被 `briefnexus/tests/test_public_api.py`
 的快照基线锁住，改动必须同时升版本并更新基线。
 
+## 未发布（仓库层面）
+
+- 定位收窄为反爬标准库：服务端（FastAPI 任务队列/调度器/HTTP API/Docker）移入 archive/，
+  不再维护、不进 PyPI 包。包内容与 2.1.0 一致，无需升版本。
+- README 重写为库的使用文档；接口稳定性规则写在 __all__ 与 test_public_api.py 里。
+
 ## 2.1.0
 
 公开接口收口（**纯新增，无破坏**）：
