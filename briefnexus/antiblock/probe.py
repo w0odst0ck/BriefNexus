@@ -26,8 +26,15 @@
 
 from __future__ import annotations
 
+import enum
+import logging
 import random
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
+
+from briefnexus.antiblock.credstate import CredState, next_state
+
+logger = logging.getLogger("briefnexus.probe")
 
 if TYPE_CHECKING:
     from briefnexus.antiblock.throttle import Throttle
@@ -156,3 +163,159 @@ def attach_probe_throttle(
         if factor > 1.0:
             throttle.penalize(key, factor)
     return key
+
+
+class ProbeVerdict(enum.Enum):
+    """一次探活请求的判读结果（响应特征，不是状态码）。"""
+
+    OK = "ok"                        # 正常页：凭证有效
+    LOGIN_REQUIRED = "login"         # 跳登录页 / 未登录 JSON：凭证失效
+    CAPTCHA = "captcha"              # 验证码 / 滑块：被要求人机校验
+    BLOCKED = "blocked"              # 403 / 429 / 风控页：被拦
+    NETWORK_ERROR = "network"        # 连不上 / 超时：与凭证无关，不参与判死
+
+
+# 默认 marker（通用特征，站点特定词由调用方 extra_markers 传）
+LOGIN_MARKERS = ("/login", "登录/注册", "请先登录", "未登录", "not login", "need_login")
+CAPTCHA_MARKERS = ("captcha", "验证码", "滑块", "geetest", "verify-slider", "人机验证")
+
+
+def classify_probe_response(*, status: int | None = None, body: str = "",
+                            final_url: str = "", error: Exception | None = None,
+                            login_markers: tuple[str, ...] = (),
+                            captcha_markers: tuple[str, ...] = ()) -> ProbeVerdict:
+    """把一次探活响应归到一个 ProbeVerdict。
+
+    判据顺序（先排除，再确认）：
+      1. 传输层异常           → NETWORK_ERROR（与凭证无关，不计入判死）
+      2. 403/429              → BLOCKED
+      3. 跳登录（URL 或 3xx） → LOGIN_REQUIRED
+      4. 验证码特征           → CAPTCHA
+      5. 响应体含登录特征     → LOGIN_REQUIRED
+      6. 其余且 2xx           → OK
+      7. 其它状态码           → BLOCKED（保守：不当成有效）
+    """
+    if error is not None:
+        return ProbeVerdict.NETWORK_ERROR
+
+    low_body = (body or "").lower()
+    low_url = (final_url or "").lower()
+
+    if status in (401, 403, 429):
+        return ProbeVerdict.BLOCKED
+
+    login_all = LOGIN_MARKERS + tuple(login_markers)
+    captcha_all = CAPTCHA_MARKERS + tuple(captcha_markers)
+
+    if any(m.lower() in low_url for m in login_all):
+        return ProbeVerdict.LOGIN_REQUIRED
+    if 300 <= (status or 0) < 400:
+        return ProbeVerdict.LOGIN_REQUIRED
+    if any(m.lower() in low_body for m in captcha_all):
+        return ProbeVerdict.CAPTCHA
+    if any(m.lower() in low_body for m in login_all):
+        return ProbeVerdict.LOGIN_REQUIRED
+    if status is not None and 200 <= status < 300:
+        return ProbeVerdict.OK
+    return ProbeVerdict.BLOCKED
+
+
+@dataclass
+class DebounceResult:
+    """一次探活喂进防抖器后的结论。"""
+
+    verdict: ProbeVerdict
+    state: CredState
+    changed: bool                    # 状态是否发生转移
+    fail_streak: int
+    ok_streak: int
+    reason: str = ""
+
+
+@dataclass
+class ProbeDebounce:
+    """双边防抖：连续 N 次异常才判死，连续 N 次正常才回活。
+
+    为什么必须双边：
+        单次抖动（网络抖一下、偶发验证码）不该判死——判死的代价是暂停采集；
+        同理刚恢复一次就回全速，等于「重登 + 高频」双风控信号。
+        N 的默认值取设计文档的 3。
+
+    状态转移委托给 credstate.next_state，本类只负责累计 streak。
+    """
+
+    fail_threshold: int = 3
+    ok_threshold: int = 3
+    state: CredState = CredState.ACTIVE
+    fail_streak: int = 0
+    ok_streak: int = 0
+    history: list[ProbeVerdict] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        if self.fail_threshold < 1 or self.ok_threshold < 1:
+            raise ValueError("阈值必须 >= 1")
+
+    def record(self, verdict: ProbeVerdict) -> DebounceResult:
+        """喂一次探活结论，返回本次是否触发状态转移。"""
+        self.history.append(verdict)
+        if len(self.history) > 100:          # 只留最近的，避免长期运行涨内存
+            self.history = self.history[-100:]
+
+        prev = self.state
+        if verdict is ProbeVerdict.NETWORK_ERROR:
+            # 网络问题不是凭证问题：不累计、不判死，只记录
+            return DebounceResult(verdict, self.state, False,
+                                  self.fail_streak, self.ok_streak,
+                                  "网络异常，不计入判死")
+
+        if verdict is ProbeVerdict.OK:
+            self.ok_streak += 1
+            self.fail_streak = 0
+            if self.ok_streak >= self.ok_threshold:
+                self.state = next_state(self.state, success_streak=self.ok_streak)
+                self.ok_streak = 0
+            changed = self.state is not prev
+            return DebounceResult(verdict, self.state, changed,
+                                  self.fail_streak, self.ok_streak,
+                                  "恢复正常" if changed else "")
+
+        self.fail_streak += 1
+        self.ok_streak = 0
+        if self.fail_streak >= self.fail_threshold:
+            self.state = next_state(self.state, risk_streak=self.fail_streak)
+            self.fail_streak = 0
+        elif self.state is CredState.ACTIVE:
+            # 首见异常立刻降级半速（SUSPECT 是最值钱的中间态），但还不判死
+            self.state = next_state(self.state, risk_streak=1)
+        changed = self.state is not prev
+        return DebounceResult(verdict, self.state, changed,
+                              self.fail_streak, self.ok_streak,
+                              f"{verdict.value}（累计 {self.fail_streak}）")
+
+    def reset(self, state: CredState | None = None) -> None:
+        self.fail_streak = 0
+        self.ok_streak = 0
+        self.history.clear()
+        if state is not None:
+            self.state = state
+
+
+def run_due_probes(schedule: list[float], elapsed_s: float,
+                   probe_fn) -> list[tuple[float, object]]:
+    """执行到期的探活点：schedule 里 <= elapsed 的每个时刻调一次 probe_fn。
+
+    返回 [(到期时刻, probe_fn 的返回值)]，顺序按时刻升序。
+    probe_fn 抛异常不算崩溃——记一条 NETWORK_ERROR 语义的异常结果，
+    让上层按「网络问题」处理（不判死）。
+
+    为什么在这里做而不在应用层：应用层只需提供「怎么发探活」，
+    何时发、发几次、失败怎么归类，属于机制。
+    """
+    out: list[tuple[float, object]] = []
+    for offset in sorted(t for t in schedule if t <= elapsed_s):
+        try:
+            out.append((offset, probe_fn()))
+        except Exception as exc:
+            logger.warning("探活执行异常（offset=%.0fs）：%s", offset, exc)
+            out.append((offset, exc))
+    return out

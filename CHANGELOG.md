@@ -2,6 +2,16 @@
 
 版本规则：新增符号升 minor，删除 / 改名 / 改签名升 major（旧符号保留一个版本弃用）。
 
+## 2.5.0
+
+补齐探活设计的「怎么判」与执行闭环（设计依据：凭证管理手册的三要素）：
+
+- `classify_probe_response` / `ProbeVerdict`：按响应特征判读（正常 / 需登录 / 验证码 / 被拦 / 网络异常），不看状态码；站点特定 marker 由调用方传。
+- `ProbeDebounce`：双边防抖——连续 N 次异常才判死、N 次正常才回活；网络异常不计入判死；首见异常先降 SUSPECT（半速），累计到阈值才 DEAD。
+- `run_due_probes`：按 probe_schedule 的到期点执行探活，单点异常不炸穿调用方。
+
+至此探活三要素在库内齐了：发什么（应用层）/ 多久发（probe_schedule + probe_key）/ 怎么判（本版）。
+
 ## 2.4.0
 
 新增最小 CDP 驱动 `CDPDriver`：只发 `Page.navigate` / `Runtime.evaluate`，

@@ -32,7 +32,7 @@
 from briefnexus.core.base import CST, BaseCollector, NewsItem
 from briefnexus.core.render import RenderExecutor, RenderResult
 
-__version__ = "2.4.0"
+__version__ = "2.5.0"
 
 # 公开接口清单（唯一权威）。
 #
@@ -53,10 +53,13 @@ __all__ = [
     "Client",
     "CredState",
     "CredentialPool",
+    "DebounceResult",
     "DownloadResult",
     "NewsItem",
     "PageResult",
     "PersistentBrowser",
+    "ProbeDebounce",
+    "ProbeVerdict",
     "RenderExecutor",
     "RenderResult",
     "SpreadSlot",
@@ -68,6 +71,7 @@ __all__ = [
     "attach_probe_throttle",
     "browser_download",
     "browser_download_all",
+    "classify_probe_response",
     "diagnose_exception",
     "diagnose_html",
     "diagnose_response",
@@ -84,6 +88,7 @@ __all__ = [
     "probe_clearance",
     "probe_key",
     "register",
+    "run_due_probes",
     "slots_for_hour",
     "speed_of",
     "state_from_memory",
@@ -95,6 +100,8 @@ __all__ = [
 from briefnexus import collectors as _collectors  # noqa: F401
 
 _ANTIBLOCK_EXPORTS = frozenset({
+    "DebounceResult", "ProbeDebounce", "ProbeVerdict",
+    "classify_probe_response", "run_due_probes",
     "CDPDriver", "CDPResult", "find_chrome",
     "Clearance", "DownloadResult", "browser_download",
     "browser_download_all", "clearance_store_path", "ensure_clearance",

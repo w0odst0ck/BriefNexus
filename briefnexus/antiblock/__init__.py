@@ -72,10 +72,15 @@ from briefnexus.antiblock.download import (
 from briefnexus.antiblock.memory import AntiblockMemory, attach_memory
 from briefnexus.antiblock.probe import (
     PROBE_KEY_PREFIX,
+    DebounceResult,
+    ProbeDebounce,
+    ProbeVerdict,
     attach_probe_throttle,
+    classify_probe_response,
     due_probes,
     probe_key,
     probe_schedule,
+    run_due_probes,
 )
 from briefnexus.antiblock.proxy import ProxyPool
 from briefnexus.antiblock.retry import RetryableError, RetryPolicy, with_retry
@@ -117,10 +122,13 @@ __all__ = [
     "Clearance",
     "CredState",
     "CredentialPool",
+    "DebounceResult",
     "DownloadResult",
     "ManagedSession",
     "PageResult",
     "PersistentBrowser",
+    "ProbeDebounce",
+    "ProbeVerdict",
     "ProxyPool",
     "RetryPolicy",
     "RetryableError",
@@ -142,6 +150,7 @@ __all__ = [
     "browser_download",
     "browser_download_all",
     "build_stealth_js",
+    "classify_probe_response",
     "clearance_store_path",
     "diagnose_exception",
     "diagnose_html",
@@ -159,6 +168,7 @@ __all__ = [
     "probe_clearance",
     "probe_key",
     "probe_schedule",
+    "run_due_probes",
     "slots_for_hour",
     "speed_of",
     "state_from_memory",
