@@ -190,6 +190,7 @@ class PersistentBrowser:
         stealth: bool = True,  # 是否注入反检测脚本
         launch_args: list[str] | None = None,
         timeout_s: float = 60.0,
+        accept_downloads: bool = False,  # 需要浏览器自己下载文件时置 True
     ):
         # 唯一允许抛异常的地方：没有落盘目录就谈不上「持久 profile」。
         if profile_dir is None or not str(profile_dir).strip():
@@ -207,6 +208,7 @@ class PersistentBrowser:
             list(launch_args) if launch_args is not None else launch_args_default()
         )
         self.timeout_s = float(timeout_s)
+        self.accept_downloads = bool(accept_downloads)
 
         self._playwright = None
         self._context = None
@@ -554,6 +556,7 @@ class PersistentBrowser:
                 "height": int(self.viewport[1]),
             },
             "device_scale_factor": 1.0,
+            "accept_downloads": self.accept_downloads,
         }
         if self.user_agent:
             options["user_agent"] = self.user_agent

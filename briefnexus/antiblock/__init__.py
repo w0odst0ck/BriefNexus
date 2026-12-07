@@ -26,6 +26,22 @@ from briefnexus.antiblock.browser import (
     ensure_display,
     launch_args_default,
 )
+from briefnexus.antiblock.clearance import (
+    Clearance,
+    looks_challenged,
+)
+from briefnexus.antiblock.clearance import (
+    ensure as ensure_clearance,
+)
+from briefnexus.antiblock.clearance import (
+    obtain as obtain_clearance,
+)
+from briefnexus.antiblock.clearance import (
+    probe as probe_clearance,
+)
+from briefnexus.antiblock.clearance import (
+    store_path as clearance_store_path,
+)
 from briefnexus.antiblock.credpool import CredentialPool
 from briefnexus.antiblock.credstate import (
     CredState,
@@ -42,6 +58,15 @@ from briefnexus.antiblock.diagnose import (
     diagnose_exception,
     diagnose_html,
     diagnose_response,
+)
+from briefnexus.antiblock.download import (
+    DownloadResult,
+)
+from briefnexus.antiblock.download import (
+    download as browser_download,
+)
+from briefnexus.antiblock.download import (
+    download_all as browser_download_all,
 )
 from briefnexus.antiblock.memory import AntiblockMemory, attach_memory
 from briefnexus.antiblock.probe import (
@@ -86,8 +111,10 @@ __all__ = [
     "AntiblockMemory",
     "BlockLayer",
     "BrowserSessionPool",
+    "Clearance",
     "CredState",
     "CredentialPool",
+    "DownloadResult",
     "ManagedSession",
     "PageResult",
     "PersistentBrowser",
@@ -109,16 +136,23 @@ __all__ = [
     "apply_stealth",
     "attach_memory",
     "attach_probe_throttle",
+    "browser_download",
+    "browser_download_all",
     "build_stealth_js",
+    "clearance_store_path",
     "diagnose_exception",
     "diagnose_html",
     "diagnose_response",
     "due_probes",
+    "ensure_clearance",
     "ensure_display",
     "keepalive_schedule",
     "launch_args_default",
+    "looks_challenged",
     "next_state",
+    "obtain_clearance",
     "plan_spread",
+    "probe_clearance",
     "probe_key",
     "probe_schedule",
     "slots_for_hour",

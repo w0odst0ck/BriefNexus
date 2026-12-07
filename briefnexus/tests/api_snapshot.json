@@ -19,6 +19,10 @@
     "kind": "value",
     "signature": ""
   },
+  "Clearance": {
+    "kind": "class",
+    "signature": "(self, domain: 'str', cookies: 'list[dict]' = <factory>, user_agent: 'str' = '', obtained_at: 'float' = 0.0, expires_at: 'float | None' = None, source: 'str' = 'browser') -> None"
+  },
   "Client": {
     "kind": "class",
     "signature": "(self, base: 'str' = 'http://127.0.0.1:9000', timeout: 'float' = 30.0, session: 'requests.Session | None' = None)"
@@ -31,6 +35,10 @@
     "kind": "class",
     "signature": "(self) -> 'None'"
   },
+  "DownloadResult": {
+    "kind": "class",
+    "signature": "(self, url: 'str', path: 'Path | None' = None, bytes_written: 'int' = 0, ok: 'bool' = False, error: 'str' = '', elapsed_s: 'float' = 0.0) -> None"
+  },
   "NewsItem": {
     "kind": "class",
     "signature": "(self, title: str, url: str, summary: str = '', date_obj: datetime.datetime | None = None, source: str = '', domain: str = '', sector: str = '', type: str = 'news', raw_data: dict | None = None) -> None"
@@ -41,7 +49,7 @@
   },
   "PersistentBrowser": {
     "kind": "class",
-    "signature": "(self, profile_dir: 'str | Path', *, user_agent: 'str | None' = None, locale: 'str' = 'zh-CN', timezone_id: 'str' = 'Asia/Shanghai', viewport: 'tuple[int, int]' = (1920, 1080), headless: 'bool' = False, stealth: 'bool' = True, launch_args: 'list[str] | None' = None, timeout_s: 'float' = 60.0)"
+    "signature": "(self, profile_dir: 'str | Path', *, user_agent: 'str | None' = None, locale: 'str' = 'zh-CN', timezone_id: 'str' = 'Asia/Shanghai', viewport: 'tuple[int, int]' = (1920, 1080), headless: 'bool' = False, stealth: 'bool' = True, launch_args: 'list[str] | None' = None, timeout_s: 'float' = 60.0, accept_downloads: 'bool' = False)"
   },
   "RenderExecutor": {
     "kind": "class",
@@ -79,6 +87,14 @@
     "kind": "function",
     "signature": "(host: 'str', throttle: 'Throttle', *, interval_s: 'float' = 1800.0) -> 'str'"
   },
+  "browser_download": {
+    "kind": "function",
+    "signature": "(url: 'str', dest: 'str | Path', *, profile: 'str | Path | None' = None, headless: 'bool' = False, challenge_markers: 'tuple[str, ...]' = (), challenge_wait_s: 'float' = 8.0, click_text: 'str | None' = None, click_selector: 'str | None' = None, click_timeout_s: 'float' = 20.0, settle_ms: 'int' = 1500, timeout_ms: 'int' = 1800000, overwrite: 'bool' = False, browser: 'PersistentBrowser | None' = None) -> 'DownloadResult'"
+  },
+  "browser_download_all": {
+    "kind": "function",
+    "signature": "(pairs, *, dest_dir: 'str | Path', **kwargs) -> 'list[DownloadResult]'"
+  },
   "diagnose_exception": {
     "kind": "function",
     "signature": "(exc: 'Exception') -> 'Verdict'"
@@ -90,6 +106,10 @@
   "diagnose_response": {
     "kind": "function",
     "signature": "(resp, extra_markers=None) -> 'Verdict'"
+  },
+  "ensure_clearance": {
+    "kind": "function",
+    "signature": "(domain: 'str', url: 'str', *, store_dir: 'str | Path | None' = None, profile: 'str | Path | None' = None, headless: 'bool' = False, user_agent: 'str | None' = None, challenge_cookies: 'tuple[str, ...]' = ('cf_clearance', 'cf_chl_2', 'cf_chl_prog'), challenge_markers: 'tuple[str, ...]' = (), probe_first: 'bool' = True, persist: 'bool' = True) -> 'Clearance'"
   },
   "ensure_display": {
     "kind": "function",
@@ -107,13 +127,25 @@
     "kind": "function",
     "signature": "(config: dict | None = None, domains: str | None = None) -> list"
   },
+  "looks_challenged": {
+    "kind": "function",
+    "signature": "(html: 'str', status: 'int' = 200, extra_markers: 'tuple[str, ...]' = ()) -> 'bool'"
+  },
   "next_state": {
     "kind": "function",
     "signature": "(current: 'CredState', *, risk_streak: 'int' = 0, success_streak: 'int' = 0, expired: 'bool' = False, renew_started: 'bool' = False, renew_succeeded: 'bool | None' = None, manual_abandon: 'bool' = False) -> 'CredState'"
   },
+  "obtain_clearance": {
+    "kind": "function",
+    "signature": "(domain: 'str', url: 'str | None' = None, *, profile: 'str | Path | None' = None, headless: 'bool' = False, user_agent: 'str | None' = None, challenge_cookies: 'tuple[str, ...]' = ('cf_clearance', 'cf_chl_2', 'cf_chl_prog'), challenge_markers: 'tuple[str, ...]' = (), wait_s: 'float' = 8.0, max_wait_s: 'float' = 45.0, locale: 'str' = 'en-US') -> 'Clearance'"
+  },
   "plan_spread": {
     "kind": "function",
     "signature": "(tasks: 'list[SpreadTask]', *, window_start: 'str' = '08:00', window_end: 'str' = '23:00', per_hour: 'tuple[int, int]' = (1, 2), jitter_minutes: 'tuple[float, float]' = (2.0, 8.0), start_at: 'float | None' = None, tz: 'str' = 'Asia/Shanghai', seed: 'int | None' = None) -> 'list[SpreadSlot]'"
+  },
+  "probe_clearance": {
+    "kind": "function",
+    "signature": "(clearance: 'Clearance', url: 'str', *, session=None, challenge_markers: 'tuple[str, ...]' = (), timeout: 'float' = 30.0) -> 'bool'"
   },
   "probe_key": {
     "kind": "function",

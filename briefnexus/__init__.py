@@ -32,7 +32,7 @@
 from briefnexus.core.base import CST, BaseCollector, NewsItem
 from briefnexus.core.render import RenderExecutor, RenderResult
 
-__version__ = "2.2.0"
+__version__ = "2.3.0"
 
 # 公开接口清单（唯一权威）。
 #
@@ -41,29 +41,22 @@ __version__ = "2.2.0"
 #   - 出现在这里的一切都可以从 briefnexus 顶层直接 import，消费者不需要知道子模块路径
 #   - 不在列表里的都是内部实现，随时可能变
 #   - 新增符号 = minor；tests/test_public_api.py 会拦住「没走流程就改接口」
-__all__ = [  # noqa: RUF022 — 刻意按功能分组（基座/渲染/客户端/反爬），
-              # 不按字母排：消费者读这个列表是为了「能拿到哪几类能力」
-    # ---- 采集器基座 ----
-    "APICollector",
-    "BaseCollector",
+__all__ = [
     "CST",
-    "NewsItem",
-    "get_collector_classes",
-    "instantiate_collectors",
-    "register",
-    # ---- 抓取 / 渲染 ----
-    "RenderExecutor",
-    "RenderResult",
-    "fetch",
-    # ---- 服务客户端 ----
-    "Client",
-    # ---- 反爬原语（节流 / 凭证池 / 会话池 / 探活 / 四层诊断）----
+    "APICollector",
     "AntiblockMemory",
+    "BaseCollector",
     "BlockLayer",
+    "Clearance",
+    "Client",
     "CredState",
     "CredentialPool",
+    "DownloadResult",
+    "NewsItem",
     "PageResult",
     "PersistentBrowser",
+    "RenderExecutor",
+    "RenderResult",
     "SpreadSlot",
     "SpreadTask",
     "StealthProfile",
@@ -71,13 +64,23 @@ __all__ = [  # noqa: RUF022 — 刻意按功能分组（基座/渲染/客户端/
     "apply_stealth",
     "attach_memory",
     "attach_probe_throttle",
+    "browser_download",
+    "browser_download_all",
     "diagnose_exception",
     "diagnose_html",
     "diagnose_response",
+    "ensure_clearance",
     "ensure_display",
+    "fetch",
+    "get_collector_classes",
+    "instantiate_collectors",
+    "looks_challenged",
     "next_state",
+    "obtain_clearance",
     "plan_spread",
+    "probe_clearance",
     "probe_key",
+    "register",
     "slots_for_hour",
     "speed_of",
     "state_from_memory",
@@ -89,11 +92,13 @@ __all__ = [  # noqa: RUF022 — 刻意按功能分组（基座/渲染/客户端/
 from briefnexus import collectors as _collectors  # noqa: F401
 
 _ANTIBLOCK_EXPORTS = frozenset({
+    "Clearance", "DownloadResult", "browser_download",
+    "browser_download_all", "clearance_store_path", "ensure_clearance",
+    "looks_challenged", "obtain_clearance", "probe_clearance",
     "AntiblockMemory", "BlockLayer", "CredState", "CredentialPool", "PageResult",
     "PersistentBrowser", "SpreadSlot", "SpreadTask", "StealthProfile", "Throttle",
     "apply_stealth", "attach_memory", "attach_probe_throttle",
-    "diagnose_exception", "diagnose_html", "diagnose_response", "ensure_display",
-    "next_state", "plan_spread", "probe_key", "slots_for_hour", "speed_of",
+    "diagnose_exception", "diagnose_html", "diagnose_response", "ensure_display", "next_state", "plan_spread", "probe_key", "slots_for_hour", "speed_of",
     "state_from_memory",
 })
 

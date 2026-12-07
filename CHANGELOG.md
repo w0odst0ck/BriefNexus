@@ -2,6 +2,19 @@
 
 版本规则：新增符号升 minor，删除 / 改名 / 改签名升 major（旧符号保留一个版本弃用）。
 
+## 2.3.0
+
+新增两个能力，用来对付「浏览器才能过、HTTP 客户端过不了」的站点：
+
+- `Clearance`（`ensure_clearance` / `probe_clearance`）：浏览器过一次挑战，导出 cookie + UA 供复用；
+  内置探活纪律——先复用缓存（1 次探活），失效才开浏览器（再 1 次确认），合计 ≤2 次目标请求。
+- `browser_download`（`browser_download_all`）：挑战、链接生成、落盘全在同一个浏览器上下文完成，
+  支持「点击按钮触发下载」（托管站的典型形态），大文件直接写盘。
+- `PersistentBrowser` 增加 `accept_downloads` 参数。
+
+为什么两条路都给：实测 Cloudflare 会把 clearance 绑在浏览器指纹上——同一个 cookie 交给 
+requests/aria2 仍然被拦。所以浏览器下载是主路径，clearance 只在「同浏览器上下文」里有效。
+
 ## 2.2.0
 
 补全反爬相关的公开导出（此前文档示例里用到、但导入会失败）：
