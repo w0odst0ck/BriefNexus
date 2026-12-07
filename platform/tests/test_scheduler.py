@@ -244,6 +244,38 @@ def test_extra_collectors_dirs_load(tmp_path):
         sys.path[:] = saved_path  # 恢复 sys.path,避免污染后续用例
 
 
+def test_extra_collectors_recursive_skips_underscore_dirs(tmp_path):
+    """一源一目录：递归扫描生效，_jobs/ 与 _ 前缀文件不被当成采集器。"""
+    import platform.config as pconfig
+    import sys
+    ext_dir = tmp_path / "src"
+    (ext_dir / "boss").mkdir(parents=True)
+    (ext_dir / "boss" / "_jobs").mkdir()
+    (ext_dir / "boss" / "boss_demo.py").write_text(
+        "class BossDemo:\n    source_name = 'boss_demo'\n", encoding="utf-8")
+    (ext_dir / "boss" / "_jobs" / "spread.py").write_text(
+        "raise AssertionError('_jobs 不该被加载')\n", encoding="utf-8")
+    (ext_dir / "boss" / "__init__.py").write_text("", encoding="utf-8")
+    (ext_dir / "_skip_me.py").write_text("raise AssertionError('_ 前缀不该被加载')\n",
+                                           encoding="utf-8")
+    saved = pconfig._config
+    saved_path = list(sys.path)
+    try:
+        cfg = {"collectors_extra_dirs": [str(ext_dir)], "sources": {}}
+        pconfig.load_extra_collectors(cfg)
+        mod = sys.modules.get("_platform_ext_boss_demo")
+        assert mod is not None, "子目录里的采集器应被挂载"
+        assert mod.BossDemo.source_name == "boss_demo"
+        assert "_platform_ext_spread" not in sys.modules, "_jobs/ 必须跳过"
+        assert "_platform_ext_skip_me" not in sys.modules, "_ 前缀文件必须跳过"
+    finally:
+        pconfig._config = saved
+        for name in ("_platform_ext_boss_demo", "_platform_ext_spread",
+                     "_platform_ext_skip_me"):
+            sys.modules.pop(name, None)
+        sys.path[:] = saved_path
+
+
 # ---------- 任务生命周期 ----------
 
 def test_task_lifecycle_pending_running_done(sched_env):

@@ -199,37 +199,61 @@ def _merge_config_dir(cfg: dict, main_path: str) -> dict:
     return merged
 
 
+def _iter_collector_files(root: str):
+    """递归列出 root 下的采集器 .py（跳过 _ 前缀的文件与目录）。
+
+    为什么递归：一个源一个目录时，源多了才不至于把几十个文件堆在一个扁平目录里。
+    _ 前缀是「不是采集器」的约定：_jobs/（该源的作业脚本）、__init__.py 都会被跳过。
+    """
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith("_"))
+        for fn in sorted(filenames):
+            if fn.endswith(".py") and not fn.startswith("_"):
+                yield dirpath, fn
+
+
 def load_extra_collectors(cfg: dict | None = None):
-    """扫描 collectors_extra_dirs 下所有 *.py,以 "_platform_ext_<文件名>" 模块名动态导入。
+    """扫描 collectors_extra_dirs（含子目录）下所有 *.py,以 "_platform_ext_<文件名>" 模块名动态导入。
 
     - 模块名加前缀,避免与平台/标准库/业务包模块冲突污染
-    - 外部目录会临时加入 sys.path,便于外部模块 import 同目录兄弟文件
+    - 模块名只取文件名 stem：**不同目录下同名文件会撞名**,撞名时保留先加载的并告警
+    - 每个采集器文件所在目录会临时加入 sys.path,便于 import 同目录兄弟文件
     - 无外部目录(或目录不存在)时静默跳过,行为与旧版一致
+
+    目录约定（便于一源一目录）::
+
+        <extra_dir>/<源名>/<采集器>.py        ← 会被挂载
+        <extra_dir>/<源名>/_jobs/*.py         ← 跳过（该源的作业脚本）
     """
     cfg = cfg if cfg is not None else get_config()
+    loaded: dict[str, str] = {}
     for d in (cfg.get("collectors_extra_dirs") or []):
         d = os.path.expanduser(d)
         if not os.path.isdir(d):
             logger.warning("外部采集器目录不存在,跳过: %s", d)
             continue
-        if d not in sys.path:
-            sys.path.insert(0, d)
-        for fn in sorted(os.listdir(d)):
-            if not fn.endswith(".py") or fn.startswith("_"):
-                continue  # 跳过非 .py 与下划线前缀(含 __init__.py)
+        for dirpath, fn in _iter_collector_files(d):
+            if dirpath not in sys.path:
+                sys.path.insert(0, dirpath)
             stem = os.path.splitext(fn)[0]
             module_name = f"{EXT_MODULE_PREFIX}{stem}"
+            fpath = os.path.join(dirpath, fn)
             if module_name in sys.modules:
-                continue  # 已加载过
-            fpath = os.path.join(d, fn)
+                if sys.modules[module_name] is not None and loaded.get(module_name, fpath) != fpath:
+                    # 同名不同路径：注册名是唯一的,后加载的会覆盖先加载的,
+                    # 静默覆盖会让「为什么采到的是另一个源的类」变成玄学,必须喊出来
+                    logger.error("采集器文件名重复,已忽略: %s (已加载 %s)",
+                                 fpath, loaded.get(module_name, "?"))
+                continue
             try:
                 spec = importlib.util.spec_from_file_location(module_name, fpath)
                 mod = importlib.util.module_from_spec(spec)
                 sys.modules[module_name] = mod
                 spec.loader.exec_module(mod)
+                loaded[module_name] = fpath
                 logger.info("已挂载外部采集器: %s (%s)", module_name, fpath)
             except Exception as e:
-                logger.error("外部采集器模块加载失败 %s: %s", fn, e)
+                logger.error("外部采集器模块加载失败 %s: %s", fpath, e)
                 sys.modules.pop(module_name, None)
 
 
