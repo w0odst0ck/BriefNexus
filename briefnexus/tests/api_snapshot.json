@@ -51,13 +51,33 @@
     "kind": "class",
     "signature": "(self, ok: bool = False, html: str = '', final_url: str = '', status_code: int = 0, error: str = '') -> None"
   },
+  "SpreadSlot": {
+    "kind": "class",
+    "signature": "(self, task_id: 'str', at: 'float') -> None"
+  },
+  "SpreadTask": {
+    "kind": "class",
+    "signature": "(self, task_id: 'str', weight: 'float' = 1.0) -> None"
+  },
+  "StealthProfile": {
+    "kind": "class",
+    "signature": "(self, user_agent: 'str', platform: 'str', timezone_id: 'str', locale: 'str', languages: 'list[str]', screen: 'tuple[int, int]', viewport: 'tuple[int, int]', device_scale_factor: 'float', hardware_concurrency: 'int', device_memory: 'int', gpu_vendor: 'str' = 'Google Inc. (Intel)', gpu_renderer: 'str' = 'ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)', seed: 'int' = <factory>) -> None"
+  },
   "Throttle": {
     "kind": "class",
     "signature": "(self, min_interval: 'float' = 1.0, jitter: 'float' = 0.0, max_interval: 'float | None' = None, memory: 'AntiblockMemory | None' = None)"
   },
+  "apply_stealth": {
+    "kind": "function",
+    "signature": "(page, profile: 'StealthProfile') -> 'None'"
+  },
   "attach_memory": {
     "kind": "function",
     "signature": "(throttle: 'Throttle', memory: 'AntiblockMemory') -> 'None'"
+  },
+  "attach_probe_throttle": {
+    "kind": "function",
+    "signature": "(host: 'str', throttle: 'Throttle', *, interval_s: 'float' = 1800.0) -> 'str'"
   },
   "diagnose_exception": {
     "kind": "function",
@@ -91,6 +111,10 @@
     "kind": "function",
     "signature": "(current: 'CredState', *, risk_streak: 'int' = 0, success_streak: 'int' = 0, expired: 'bool' = False, renew_started: 'bool' = False, renew_succeeded: 'bool | None' = None, manual_abandon: 'bool' = False) -> 'CredState'"
   },
+  "plan_spread": {
+    "kind": "function",
+    "signature": "(tasks: 'list[SpreadTask]', *, window_start: 'str' = '08:00', window_end: 'str' = '23:00', per_hour: 'tuple[int, int]' = (1, 2), jitter_minutes: 'tuple[float, float]' = (2.0, 8.0), start_at: 'float | None' = None, tz: 'str' = 'Asia/Shanghai', seed: 'int | None' = None) -> 'list[SpreadSlot]'"
+  },
   "probe_key": {
     "kind": "function",
     "signature": "(host: 'str') -> 'str'"
@@ -98,6 +122,10 @@
   "register": {
     "kind": "function",
     "signature": "(name: str | None = None)"
+  },
+  "slots_for_hour": {
+    "kind": "function",
+    "signature": "(slots: 'list[SpreadSlot]', ts: 'float', *, tz: 'str' = 'Asia/Shanghai') -> 'list[SpreadSlot]'"
   },
   "speed_of": {
     "kind": "function",

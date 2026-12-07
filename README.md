@@ -91,7 +91,7 @@ sources/
 | 删除 / 改名 / 改签名 | major（2.x → 3.0），旧符号保留一个版本弃用 |
 | `__all__` 之外的东西 | 随时可能变，不要依赖 |
 
-接口由快照测试锁住：符号名或签名一变测试就红，改动必须同时升版本并更新 `CHANGELOG.md`。
+每次接口变化都会反映在版本号和 `CHANGELOG` 里，按上表判断要不要升级。
 
 ## 限制
 
@@ -100,14 +100,6 @@ sources/
 | 没有浏览器时 JS 站只能拿到空壳 | 用 `fetch(..., force_render=True)` 或装 `[render]` |
 | 需登录的站要 Xvfb | 多数站识别 `headless=True`，用 `xvfb-run` 包一层 |
 | 429 不自动重试 | 用 `Throttle.penalize()` 退让；重试会把限速升级成验证码 |
-
-## 开发
-
-```bash
-git clone https://github.com/w0odst0ck/BriefNexus.git && cd BriefNexus
-uv venv && uv pip install -e ".[dev,render]"
-pytest briefnexus/tests -q
-```
 
 ## License
 

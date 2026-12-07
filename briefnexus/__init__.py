@@ -32,7 +32,7 @@
 from briefnexus.core.base import CST, BaseCollector, NewsItem
 from briefnexus.core.render import RenderExecutor, RenderResult
 
-__version__ = "2.1.0"
+__version__ = "2.2.0"
 
 # 公开接口清单（唯一权威）。
 #
@@ -64,14 +64,21 @@ __all__ = [  # noqa: RUF022 — 刻意按功能分组（基座/渲染/客户端/
     "CredentialPool",
     "PageResult",
     "PersistentBrowser",
+    "SpreadSlot",
+    "SpreadTask",
+    "StealthProfile",
     "Throttle",
+    "apply_stealth",
     "attach_memory",
+    "attach_probe_throttle",
     "diagnose_exception",
     "diagnose_html",
     "diagnose_response",
     "ensure_display",
     "next_state",
+    "plan_spread",
     "probe_key",
+    "slots_for_hour",
     "speed_of",
     "state_from_memory",
 ]
@@ -83,9 +90,11 @@ from briefnexus import collectors as _collectors  # noqa: F401
 
 _ANTIBLOCK_EXPORTS = frozenset({
     "AntiblockMemory", "BlockLayer", "CredState", "CredentialPool", "PageResult",
-    "PersistentBrowser", "Throttle", "attach_memory", "diagnose_exception",
-    "diagnose_html", "diagnose_response", "ensure_display", "next_state",
-    "probe_key", "speed_of", "state_from_memory",
+    "PersistentBrowser", "SpreadSlot", "SpreadTask", "StealthProfile", "Throttle",
+    "apply_stealth", "attach_memory", "attach_probe_throttle",
+    "diagnose_exception", "diagnose_html", "diagnose_response", "ensure_display",
+    "next_state", "plan_spread", "probe_key", "slots_for_hour", "speed_of",
+    "state_from_memory",
 })
 
 
